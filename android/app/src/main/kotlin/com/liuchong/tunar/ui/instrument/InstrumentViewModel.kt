@@ -87,6 +87,7 @@ data class InstrumentUiState(
     val detailTongyinDegree: Int = 0,
     val detailKeyDisplay: String = "",
     val detailNotes: List<ChartNoteUi> = emptyList(),
+    val detailOpen: Boolean = false,
     val mainPreviewFingeringId: Int? = null,
     val detailPreviewFingeringId: Int? = null,
     // 共享：相对目标的音分偏差（null = 无信号）
@@ -128,8 +129,16 @@ class InstrumentViewModel(
 
     private var acquired = false
     private var lastFrequencyHz: Double? = null
+    private var currentA4Hz: Double = stream.config.value.a4Hz
 
     init {
+        viewModelScope.launch {
+            stream.config.collect { config ->
+                if (config.a4Hz == currentA4Hz) return@collect
+                currentA4Hz = config.a4Hz
+                recalibrateA4(config.a4Hz)
+            }
+        }
         viewModelScope.launch {
             stream.events.collect { frame ->
                 frame?.let { analysis ->
@@ -257,7 +266,7 @@ class InstrumentViewModel(
                         index = s.index.toInt(),
                         noteName = s.noteName,
                         midi = s.midi,
-                        freqHz = s.freqHz,
+                        freqHz = core.midiToFreq(s.midi, currentA4Hz),
                         solfege = s.solfege,
                     )
                 },
@@ -379,6 +388,33 @@ class InstrumentViewModel(
         }
     }
 
+    /** 切换十二音详情显示态，同步更新目标音分基准。 */
+    fun setDetailOpen(open: Boolean) {
+        _uiState.update { state ->
+            val next = state.copy(detailOpen = open)
+            if (next.kind == InstrumentKind.WIND) {
+                lastFrequencyHz?.let { applyWindReading(next, it) } ?: next
+            } else {
+                next
+            }
+        }
+    }
+
+    private fun recalibrateA4(a4Hz: Double) {
+        _uiState.update { state ->
+            val updated = state.copy(
+                strings = state.strings.map { it.copy(freqHz = core.midiToFreq(it.midi, a4Hz)) },
+                notes = state.notes.map { it.copy(freqHz = core.midiToFreq(it.midi, a4Hz)) },
+                detailNotes = state.detailNotes.map { it.copy(freqHz = core.midiToFreq(it.midi, a4Hz)) },
+            )
+            val freq = lastFrequencyHz ?: return@update updated
+            when (updated.kind) {
+                InstrumentKind.STRING -> applyStringReading(updated, freq)
+                InstrumentKind.WIND -> applyWindReading(updated, freq)
+            }
+        }
+    }
+
     private fun applyWindVariant(variantId: String, preferredDegree: Int?) {
         val state = _uiState.value
         val variant = state.windVariants.firstOrNull { it.id == variantId } ?: return
@@ -459,9 +495,11 @@ class InstrumentViewModel(
                 val activeDetail = state.detailNotes
                     .filter { it.active }
                     .mapTo(mutableSetOf()) { it.fingeringId }
-                val scaleNotes = scale.notes.map { it.toUi(activeScale.contains(it.fingeringId)) }
+                val scaleNotes = scale.notes.map {
+                    it.toUi(activeScale.contains(it.fingeringId), core.midiToFreq(it.midi, currentA4Hz))
+                }
                 val detailNotes = detail?.notes?.map {
-                    it.toUi(activeDetail.contains(it.fingeringId))
+                    it.toUi(activeDetail.contains(it.fingeringId), core.midiToFreq(it.midi, currentA4Hz))
                 }.orEmpty()
                 val next = state.copy(
                     variantId = scale.variantId,
@@ -490,31 +528,33 @@ class InstrumentViewModel(
         lastFrequencyHz = freq
         _uiState.update { state ->
             when (state.kind) {
-                InstrumentKind.STRING -> {
-                    if (state.strings.isEmpty()) return@update state
-                    val cents = state.strings.map { s ->
-                        core.centsBetween(freq, s.freqHz) ?: Double.POSITIVE_INFINITY
-                    }
-                    val nearest = cents.indices.minBy { abs(cents[it]) }
-                    // 模式：自动跟随最近弦；手动锁定选中弦
-                    val activeIdx = when (state.mode) {
-                        SelectionMode.AUTO -> nearest
-                        SelectionMode.MANUAL -> state.manualIndex.coerceIn(cents.indices)
-                    }
-                    state.copy(
-                        strings = state.strings.mapIndexed { i, s ->
-                            s.copy(
-                                active = i == activeIdx,
-                                inTune = abs(cents[i]) <= IN_TUNE_CENTS,
-                            )
-                        },
-                        centsToTarget = cents[activeIdx].toFloat(),
-                        targetNoteName = state.strings[activeIdx].noteName,
-                    )
-                }
+                InstrumentKind.STRING -> applyStringReading(state, freq)
                 InstrumentKind.WIND -> applyWindReading(state, freq)
             }
         }
+    }
+
+    private fun applyStringReading(state: InstrumentUiState, freq: Double): InstrumentUiState {
+        if (state.strings.isEmpty()) return state
+        val cents = state.strings.map { s ->
+            core.centsBetween(freq, s.freqHz) ?: Double.POSITIVE_INFINITY
+        }
+        val nearest = cents.indices.minBy { abs(cents[it]) }
+        // 模式：自动跟随最近弦；手动锁定选中弦
+        val activeIdx = when (state.mode) {
+            SelectionMode.AUTO -> nearest
+            SelectionMode.MANUAL -> state.manualIndex.coerceIn(cents.indices)
+        }
+        return state.copy(
+            strings = state.strings.mapIndexed { i, s ->
+                s.copy(
+                    active = i == activeIdx,
+                    inTune = abs(cents[i]) <= IN_TUNE_CENTS,
+                )
+            },
+            centsToTarget = cents[activeIdx].toFloat(),
+            targetNoteName = state.strings[activeIdx].noteName,
+        )
     }
 
     private fun applyWindReading(state: InstrumentUiState, freq: Double): InstrumentUiState {
@@ -529,13 +569,16 @@ class InstrumentViewModel(
         val detailNearest = if (detailCents.isEmpty()) -1 else detailCents.indices.minBy {
             abs(detailCents[it])
         }
+        val useDetail = state.detailOpen && detailNearest >= 0
+        val targetCents = if (useDetail) detailCents[detailNearest] else scaleCents[scaleNearest]
+        val targetNote = if (useDetail) state.detailNotes[detailNearest].noteName else state.notes[scaleNearest].noteName
         return state.copy(
             notes = state.notes.mapIndexed { i, n -> n.copy(active = i == scaleNearest) },
             detailNotes = state.detailNotes.mapIndexed { i, n ->
                 n.copy(active = i == detailNearest)
             },
-            centsToTarget = scaleCents[scaleNearest].toFloat(),
-            targetNoteName = state.notes[scaleNearest].noteName,
+            centsToTarget = targetCents.toFloat(),
+            targetNoteName = targetNote,
         )
     }
 
@@ -570,11 +613,11 @@ private fun IntRange.minBy(selector: (Int) -> Double): Int =
 
 private fun Int.floorMod(modulus: Int): Int = ((this % modulus) + modulus) % modulus
 
-private fun WindFingering.toUi(active: Boolean): ChartNoteUi = ChartNoteUi(
+private fun WindFingering.toUi(active: Boolean, calibratedFreqHz: Double = freqHz): ChartNoteUi = ChartNoteUi(
     label = label,
     noteName = noteName,
     midi = midi,
-    freqHz = freqHz,
+    freqHz = calibratedFreqHz,
     solfege = solfege,
     semitones = semitones,
     fingeringId = fingeringId,

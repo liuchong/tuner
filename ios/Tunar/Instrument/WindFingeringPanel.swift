@@ -8,7 +8,15 @@ struct WindVariantControls: View {
         HStack(spacing: Lumen.Spacing.sm) {
             Menu {
                 ForEach(vm.keyNames, id: \.self) { name in
-                    Button(name) { vm.selectKey(name) }
+                    Button {
+                        vm.selectKey(name)
+                    } label: {
+                        if name == vm.keyName {
+                            Label(name, systemImage: "checkmark")
+                        } else {
+                            Text(name)
+                        }
+                    }
                 }
             } label: {
                 RoundedControlLabel(title: vm.keyName)

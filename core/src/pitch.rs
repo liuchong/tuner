@@ -156,15 +156,45 @@ impl Yin {
                 .copied()
                 .filter(|t| *t as f32 > tau as f32 * 1.5)
                 .min_by(|a, b| cmndf[*a].total_cmp(&cmndf[*b]));
-            if let Some(t) = alternate
-                && let Some((other, fit)) =
-                    harmonic_ls_fit(x, self.sample_rate, self.sample_rate / t as f32)
-            {
-                let current_score = 0.7 * clarity + 0.3 * primary_fit;
-                let other_score = 0.7 * (1. - cmndf[t]) + 0.3 * fit;
-                if other_score > current_score + 0.02 {
-                    freq = other;
-                    clarity = 1. - cmndf[t];
+            if let Some(t) = alternate {
+                let alt_tau = if t > 1 && t < half - 1 {
+                    let s0 = cmndf[t - 1];
+                    let s1 = cmndf[t];
+                    let s2 = cmndf[t + 1];
+                    let denom = 2.0 * s1 - s2 - s0;
+                    if denom.abs() > 1e-12 {
+                        t as f32 + (s2 - s0) / (2.0 * denom)
+                    } else {
+                        t as f32
+                    }
+                } else {
+                    t as f32
+                };
+                if alt_tau > 0.0
+                    && let Some((other, fit, amp2)) =
+                        harmonic_ls_fit_detail(x, self.sample_rate, self.sample_rate / alt_tau)
+                {
+                    let total_amp2: f64 = amp2.iter().sum();
+                    let ratio = alt_tau / parabolic;
+                    let mult = ratio.round() as usize;
+                    let subharmonic_supported =
+                        if mult >= 2 && (ratio - mult as f32).abs() < 0.18 && total_amp2 > 1e-18 {
+                            let non_mult_energy: f64 = amp2
+                                .iter()
+                                .enumerate()
+                                .filter(|(h, _)| (h + 1) % mult != 0)
+                                .map(|(_, &e)| e)
+                                .sum();
+                            non_mult_energy / total_amp2 >= 0.12
+                        } else {
+                            true
+                        };
+                    let current_score = 0.7 * clarity + 0.3 * primary_fit;
+                    let other_score = 0.7 * (1. - cmndf[t]) + 0.3 * fit;
+                    if subharmonic_supported && other_score > current_score + 0.02 {
+                        freq = other;
+                        clarity = 1. - cmndf[t];
+                    }
                 }
             }
         }
@@ -188,8 +218,16 @@ const LS_Q: usize = LS_P + 1;
 /// 每轮一遍采样同时累加 GᵀG / Gᵀx / ∂x̂/∂ω 列。精度接近 CRLB，约 4–6 轮收敛。
 /// 矩阵奇异等退化情况返回 `None`（调用方回退）。零分配、无 panic。
 // 数值内核按数学下标索引最清晰，允许 range-loop lint
-#[allow(clippy::needless_range_loop)]
 fn harmonic_ls_fit(x: &[f32], sample_rate: f32, f0: f32) -> Option<(f32, f32)> {
+    harmonic_ls_fit_detail(x, sample_rate, f0).map(|(f, fit, _)| (f, fit))
+}
+
+#[allow(clippy::needless_range_loop)]
+fn harmonic_ls_fit_detail(
+    x: &[f32],
+    sample_rate: f32,
+    f0: f32,
+) -> Option<(f32, f32, [f64; HARMONICS])> {
     if !(f0.is_finite() && f0 > 0.0) {
         return None;
     }
@@ -289,9 +327,14 @@ fn harmonic_ls_fit(x: &[f32], sample_rate: f32, f0: f32) -> Option<(f32, f32)> {
         residual += (f64::from(sample) - fitted).powi(2);
         energy += f64::from(sample).powi(2);
     }
+    let mut amp2 = [0.0f64; HARMONICS];
+    for h in 0..HARMONICS {
+        amp2[h] = beta[2 * h] * beta[2 * h] + beta[2 * h + 1] * beta[2 * h + 1];
+    }
     Some((
         f as f32,
         (1. - residual / energy.max(1e-18)).clamp(0., 1.) as f32,
+        amp2,
     ))
 }
 
@@ -587,5 +630,23 @@ mod tests {
         let mut yin = Yin::new(sr);
         let (got, _) = yin.feed(&pcm).unwrap();
         assert!(cents_error(got, 440.0).abs() <= 0.5);
+    }
+
+    #[test]
+    fn pure_tone_with_even_harmonic_never_drops_to_subharmonic() {
+        let sr = 44100.0;
+        let f = 440.0f32;
+        let mut pcm = vec![0.0f32; WINDOW * 2];
+        for (k, v) in pcm.iter_mut().enumerate() {
+            let t = k as f32 / sr;
+            *v = 0.6 * (2.0 * core::f32::consts::PI * f * t).sin()
+                + 0.3 * (2.0 * core::f32::consts::PI * 2.0 * f * t).sin();
+        }
+        let mut yin = Yin::new(sr);
+        let (got, _) = yin.feed_input(&pcm).expect("应检出 440Hz");
+        assert!(
+            cents_error(got, f).abs() <= 2.0,
+            "不应下跳次谐波：实测 {got}Hz"
+        );
     }
 }

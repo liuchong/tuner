@@ -617,6 +617,11 @@ RustBuffer uniffi_tunar_core_fn_func_list_tunings(RustBuffer instrument_id, Rust
 RustBuffer uniffi_tunar_core_fn_func_list_wind_variants(RustBuffer instrument_id, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_FN_FUNC_MIDI_TO_FREQ
+#define UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_FN_FUNC_MIDI_TO_FREQ
+double uniffi_tunar_core_fn_func_midi_to_freq(int32_t midi, double a4_hz, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_FN_FUNC_SOLFEGE_FOR_MIDI
 #define UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_FN_FUNC_SOLFEGE_FOR_MIDI
 RustBuffer uniffi_tunar_core_fn_func_solfege_for_midi(RustBuffer system, RustBuffer key, int32_t midi, RustCallStatus *_Nonnull out_status
@@ -946,6 +951,12 @@ uint16_t uniffi_tunar_core_checksum_func_list_tunings(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_CHECKSUM_FUNC_LIST_WIND_VARIANTS
 #define UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_CHECKSUM_FUNC_LIST_WIND_VARIANTS
 uint16_t uniffi_tunar_core_checksum_func_list_wind_variants(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_CHECKSUM_FUNC_MIDI_TO_FREQ
+#define UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_CHECKSUM_FUNC_MIDI_TO_FREQ
+uint16_t uniffi_tunar_core_checksum_func_midi_to_freq(void
 
 );
 #endif

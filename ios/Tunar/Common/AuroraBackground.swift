@@ -23,7 +23,8 @@ struct AuroraBackground<Content: View>: View {
                 TimelineView(.periodic(from: .now, by: 0.1)) { timeline in
                     let t = timeline.date.timeIntervalSince1970
                     let breath = sin(2 * .pi * t / 6.0) * 0.03 // 6s 呼吸 ±3%
-                    let drift = Double(tuneCents ?? 0) / 50.0 * 0.03 // ±3% 屏宽漂移
+                    let clampedCents = min(max(Double(tuneCents ?? 0), -50.0), 50.0)
+                    let drift = clampedCents / 50.0 * 0.03 // ±3% 屏宽漂移
                     Canvas { ctx, size in
                         let baseAlpha = (tuneCents != nil ? 0.13 : 0.10) + breath
                         let center = CGPoint(x: size.width * (0.30 + drift), y: size.height * 0.05)

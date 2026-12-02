@@ -70,6 +70,7 @@ final class MetronomeViewModel: ObservableObject {
     private let clock: () -> UInt64
     private let defaults: UserDefaults
     private var engine: MetronomeEngine?
+    private var playEpoch: UInt64 = 0
     private var cancellables = Set<AnyCancellable>()
 
     init(
@@ -95,13 +96,15 @@ final class MetronomeViewModel: ObservableObject {
         player.ticks
             .receive(on: DispatchQueue.main)
             .sink { [weak self] ev in
-                guard let self else { return }
+                guard let self, self.playing else { return }
+                let epoch = self.playEpoch
                 let waitMs = Int64(ev.atMs) - Int64(self.clock())
                 if waitMs > 0 {
-                    Task { [weak self] in
+                    Task { @MainActor [weak self] in
                         try? await Task.sleep(nanoseconds: UInt64(waitMs) * 1_000_000)
-                        self?.currentBeat = ev.beatIndex
-                        self?.flashSeq += 1
+                        guard let self, self.playing, self.playEpoch == epoch else { return }
+                        self.currentBeat = ev.beatIndex
+                        self.flashSeq += 1
                     }
                 } else {
                     self.currentBeat = ev.beatIndex
@@ -176,6 +179,7 @@ final class MetronomeViewModel: ObservableObject {
 
     func play() {
         guard !playing else { return }
+        playEpoch &+= 1
         engine.map { $0.start(atSample: 0) }
         engine.map { player.start(engine: $0) }
         playing = true
@@ -184,6 +188,7 @@ final class MetronomeViewModel: ObservableObject {
 
     func pause() {
         guard playing else { return }
+        playEpoch &+= 1
         player.stop()
         engine.map { $0.stop() }
         playing = false
@@ -210,7 +215,9 @@ final class MetronomeViewModel: ObservableObject {
         beatUnit = d.object(forKey: "metro_unit") as? Int ?? 4
         if let raw = d.array(forKey: "metro_accents") as? [String] {
             let a = raw.map(TickAccent.from(persistName:))
-            if a.count == beatsPerBar { accents = a }
+            accents = a.count == beatsPerBar ? a : Self.defaultAccents(beatsPerBar)
+        } else {
+            accents = Self.defaultAccents(beatsPerBar)
         }
         accentSound = TickSoundKind(rawValue: d.string(forKey: "metro_accent_sound") ?? "") ?? .bell
         normalSound = TickSoundKind(rawValue: d.string(forKey: "metro_normal_sound") ?? "") ?? .click

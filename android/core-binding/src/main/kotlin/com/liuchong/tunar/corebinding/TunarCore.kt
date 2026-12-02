@@ -81,6 +81,9 @@ interface TunarCoreApi {
 
     /** 两频率间的音分差 1200·log2(freq/target)；无效输入返回 null。 */
     fun centsBetween(freqHz: Double, targetHz: Double): Double?
+
+    /** 按当前 A4 校准换算 MIDI 音高频率（Hz）。 */
+    fun midiToFreq(midi: Int, a4Hz: Double): Double
 }
 
 /** UniFFI 绑定之上的对外门面。 */
@@ -149,6 +152,9 @@ object TunarCore : TunarCoreApi {
 
     override fun centsBetween(freqHz: Double, targetHz: Double): Double? =
         uniffi.tunar_core.centsBetween(freqHz, targetHz)
+
+    override fun midiToFreq(midi: Int, a4Hz: Double): Double =
+        uniffi.tunar_core.midiToFreq(midi, a4Hz)
 
     /** 小工具页的固定音频（如防晕车 100Hz），按展示顺序。 */
     fun toolTones(): List<ToolTone> = listToolTones()

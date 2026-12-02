@@ -43,8 +43,9 @@ final class TunerViewModel: ObservableObject {
     private var cancellables = Set<AnyCancellable>()
     private var acquired = false
 
-    init(events: AnyPublisher<AnalysisFrame, Never>? = nil) {
-        self.events = events ?? CaptureHub.shared.events.eraseToAnyPublisher()
+    init(events: AnyPublisher<AnalysisFrame, Never>? = nil, useRawEvents: Bool = false) {
+        self.events = events
+            ?? (useRawEvents ? CaptureHub.shared.rawEvents : CaptureHub.shared.events).eraseToAnyPublisher()
 
         self.events
             .receive(on: DispatchQueue.main)

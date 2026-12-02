@@ -306,3 +306,35 @@ fn calibration_rejects_an_environment_that_would_require_unsafe_high_gate() {
     assert!(r.resolved().noise_floor_dbfs.is_none());
     assert_eq!(r.resolved().open_dbfs, -45.);
 }
+
+#[test]
+fn large_jump_resets_display_midi_immediately_and_hold_off_is_not_holding() {
+    let mut r = InputRuntime::new(1000., 50, -45.);
+    let mut p = r.policy();
+    p.hold = HoldMode::Off;
+    r.set_policy(p).unwrap();
+
+    let a4 = Some(PitchSample {
+        freq_hz: 440.,
+        clarity: 0.95,
+    });
+    let e5 = Some(PitchSample {
+        freq_hz: 659.255,
+        clarity: 0.95,
+    });
+    r.process(a4, -20., 0., context(0)).unwrap();
+    r.process(a4, -20., 0., context(50)).unwrap();
+    let d1 = r.process(a4, -20., 0., context(100)).unwrap();
+    assert_eq!(d1.state, SignalState::Tracking);
+    assert_eq!(d1.display_midi, Some(69));
+
+    // 大跳到 E5（+700 cents）：首个可信 E5 帧即更新 display_midi，不残留 60ms 旧音名。
+    let d2 = r.process(e5, -20., 0., context(150)).unwrap();
+    assert_eq!(d2.state, SignalState::Tracking);
+    assert_eq!(d2.display_midi, Some(76));
+
+    // HoldMode::Off 下静音不再误报 SignalState::Holding。
+    let d3 = r.process(None, -70., 0., context(200)).unwrap();
+    assert_eq!(d3.state, SignalState::Quiet);
+    assert!(d3.display.is_none());
+}

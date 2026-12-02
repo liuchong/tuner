@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "com.liuchong.tunar"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.liuchong.tunar"

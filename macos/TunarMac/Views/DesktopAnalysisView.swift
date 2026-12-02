@@ -11,25 +11,55 @@ private enum DesktopSpectrumRange: String, CaseIterable {
     case full = "全频"
 }
 
+private struct FrozenDesktopAnalysisSnapshot {
+    let reading: TunerReading?
+    let partials: [Partial]
+    let chord: String?
+    let inputLevelDbfs: Float
+    let wideMaxHz: Double
+    let sampleRateHz: Double
+}
+
 struct DesktopAnalysisView: View {
     @Environment(\.scenePhase) private var scenePhase
-    @StateObject private var vm = TunerViewModel()
+    @StateObject private var vm = TunerViewModel(useRawEvents: true)
     @StateObject private var history = SpectrumHistoryBuffer()
     @StateObject private var access = MacMicrophoneAccess()
     @State private var mode = DesktopAnalysisMode.spectrum
     @State private var range = DesktopSpectrumRange.musical
+    @State private var frozenSnapshot: FrozenDesktopAnalysisSnapshot?
 
     private var reading: TunerReading? {
         guard case .active(let value) = vm.signal else { return nil }
         return value
     }
 
+    private var displayedReading: TunerReading? {
+        history.isPaused ? frozenSnapshot?.reading : reading
+    }
+
+    private var displayedPartials: [Partial] {
+        history.isPaused ? (frozenSnapshot?.partials ?? []) : vm.partials
+    }
+
+    private var displayedChord: String? {
+        history.isPaused ? frozenSnapshot?.chord : vm.chord
+    }
+
+    private var displayedInputLevelDbfs: Float {
+        history.isPaused ? (frozenSnapshot?.inputLevelDbfs ?? -80) : vm.inputLevelDbfs
+    }
+
+    private var displayedWideMaxHz: Double {
+        history.isPaused ? (frozenSnapshot?.wideMaxHz ?? vm.wideSpectrumMaxHz) : vm.wideSpectrumMaxHz
+    }
+
     private var metrics: ProfessionalSpectrumMetrics {
         professionalSpectrumMetrics(
-            reading: reading,
-            inputLevelDbfs: vm.inputLevelDbfs,
-            partials: vm.partials,
-            chord: vm.chord
+            reading: displayedReading,
+            inputLevelDbfs: displayedInputLevelDbfs,
+            partials: displayedPartials,
+            chord: displayedChord
         )
     }
 
@@ -75,9 +105,26 @@ struct DesktopAnalysisView: View {
                 samplePosition: vm.samplePosition,
                 sampleRateHz: vm.sampleRateHz,
                 trackingMidi: vm.signalState == .tracking && !vm.isHeld
-                    ? reading.map { Float($0.midi) }
+                    ? reading.map { Float(Double($0.midi) + $0.centsOff / 100.0) }
                     : nil
             )
+        }
+    }
+
+    private func togglePause() {
+        if history.isPaused {
+            frozenSnapshot = nil
+            history.isPaused = false
+        } else {
+            frozenSnapshot = FrozenDesktopAnalysisSnapshot(
+                reading: reading,
+                partials: vm.partials,
+                chord: vm.chord,
+                inputLevelDbfs: vm.inputLevelDbfs,
+                wideMaxHz: vm.wideSpectrumMaxHz,
+                sampleRateHz: vm.sampleRateHz
+            )
+            history.isPaused = true
         }
     }
 
@@ -112,7 +159,7 @@ struct DesktopAnalysisView: View {
                 Label("重置峰值", systemImage: "arrow.counterclockwise")
             }
             Button {
-                history.isPaused.toggle()
+                togglePause()
             } label: {
                 Label(
                     history.isPaused ? "继续" : "暂停",
@@ -150,7 +197,7 @@ struct DesktopAnalysisView: View {
                     )
                     .foregroundStyle(history.isPaused ? .secondary : MacTheme.accent)
                     Spacer()
-                    Text(String(format: "输入 %.1f dBFS", vm.inputLevelDbfs))
+                    Text(String(format: "输入 %.1f dBFS", displayedInputLevelDbfs))
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
                 }
@@ -170,11 +217,11 @@ struct DesktopAnalysisView: View {
             DesktopSpectrumChart(
                 live: full ? history.currentWideSpectrum : history.currentSpectrum,
                 peak: full ? history.peakWideSpectrum : history.peakSpectrum,
-                partials: vm.partials,
+                partials: displayedPartials,
                 minHz: full ? professionalWideSpectrumMinHz : professionalSpectrumMinHz,
-                maxHz: full ? vm.wideSpectrumMaxHz : professionalSpectrumMaxHz,
+                maxHz: full ? displayedWideMaxHz : professionalSpectrumMaxHz,
                 ticks: full
-                    ? professionalWideFrequencyTicks(maxHz: vm.wideSpectrumMaxHz)
+                    ? professionalWideFrequencyTicks(maxHz: displayedWideMaxHz)
                     : professionalFrequencyTicks()
             )
         case .pitch:
@@ -224,11 +271,11 @@ struct DesktopAnalysisView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("实际峰值")
                     .font(.title3.bold())
-                if vm.partials.isEmpty {
+                if displayedPartials.isEmpty {
                     Text("等待可识别的频谱峰")
                         .foregroundStyle(.secondary)
                 } else {
-                    ForEach(Array(vm.partials.enumerated()), id: \.offset) { _, partial in
+                    ForEach(Array(displayedPartials.enumerated()), id: \.offset) { _, partial in
                         HStack {
                             Text(
                                 partial.harmonicIndex > 0
@@ -258,67 +305,156 @@ private struct DesktopSpectrumChart: View {
     let minHz: Double
     let maxHz: Double
     let ticks: [SpectrumAxisTick]
+    @State private var hoverFraction: CGFloat?
+    @State private var pinnedFraction: CGFloat?
+
+    private var activeFraction: CGFloat? { pinnedFraction ?? hoverFraction }
 
     var body: some View {
-        GeometryReader { proxy in
-            let plot = CGRect(
-                x: 54,
-                y: 8,
-                width: max(1, proxy.size.width - 66),
-                height: max(1, proxy.size.height - 34)
-            )
-            Canvas { context, _ in
-                for tick in professionalDbTicks() {
-                    let y = plot.minY + plot.height * tick.fraction
-                    var line = Path()
-                    line.move(to: CGPoint(x: plot.minX, y: y))
-                    line.addLine(to: CGPoint(x: plot.maxX, y: y))
-                    context.stroke(line, with: .color(.secondary.opacity(0.16)), lineWidth: 1)
-                    context.draw(
-                        Text(tick.label).font(.caption2).foregroundStyle(.secondary),
-                        at: CGPoint(x: plot.minX - 7, y: y),
-                        anchor: .trailing
-                    )
-                }
-                for tick in ticks {
-                    let x = plot.minX + plot.width * tick.fraction
-                    var line = Path()
-                    line.move(to: CGPoint(x: x, y: plot.minY))
-                    line.addLine(to: CGPoint(x: x, y: plot.maxY))
-                    context.stroke(line, with: .color(.secondary.opacity(0.12)), lineWidth: 1)
-                    context.draw(
-                        Text(tick.label).font(.caption2).foregroundStyle(.secondary),
-                        at: CGPoint(x: x, y: plot.maxY + 7),
-                        anchor: .top
-                    )
-                }
-                drawSpectrum(
-                    values: peak,
-                    in: plot,
-                    color: MacTheme.tuneOff.opacity(0.65),
-                    context: &context
+        VStack(alignment: .leading, spacing: 4) {
+            GeometryReader { proxy in
+                let plot = CGRect(
+                    x: 54,
+                    y: 8,
+                    width: max(1, proxy.size.width - 66),
+                    height: max(1, proxy.size.height - 34)
                 )
-                drawSpectrum(
-                    values: live,
-                    in: plot,
-                    color: MacTheme.accent,
-                    context: &context
+                Canvas { context, size in
+                    for tick in professionalDbTicks() {
+                        let y = plot.minY + plot.height * tick.fraction
+                        var line = Path()
+                        line.move(to: CGPoint(x: plot.minX, y: y))
+                        line.addLine(to: CGPoint(x: plot.maxX, y: y))
+                        context.stroke(line, with: .color(.secondary.opacity(0.16)), lineWidth: 1)
+                        context.draw(
+                            Text(tick.label).font(.caption2).foregroundStyle(.secondary),
+                            at: CGPoint(x: plot.minX - 7, y: y),
+                            anchor: .trailing
+                        )
+                    }
+                    for tick in ticks {
+                        let x = plot.minX + plot.width * tick.fraction
+                        var line = Path()
+                        line.move(to: CGPoint(x: x, y: plot.minY))
+                        line.addLine(to: CGPoint(x: x, y: plot.maxY))
+                        context.stroke(line, with: .color(.secondary.opacity(0.12)), lineWidth: 1)
+                        context.draw(
+                            Text(tick.label).font(.caption2).foregroundStyle(.secondary),
+                            at: CGPoint(x: x, y: plot.maxY + 7),
+                            anchor: .top
+                        )
+                    }
+                    drawSpectrum(
+                        values: peak,
+                        in: plot,
+                        color: MacTheme.tuneOff.opacity(0.65),
+                        context: &context
+                    )
+                    drawSpectrum(
+                        values: live,
+                        in: plot,
+                        color: MacTheme.accent,
+                        context: &context
+                    )
+                    let visiblePartials = partials
+                        .filter { $0.freqHz >= minHz && $0.freqHz <= maxHz }
+                        .sorted { $0.freqHz < $1.freqHz }
+                    var lastLabelRight: CGFloat = -.infinity
+                    for partial in visiblePartials {
+                        let x = plot.minX + plot.width * frequencyFraction(
+                            partial.freqHz,
+                            minHz: minHz,
+                            maxHz: maxHz
+                        )
+                        let y = plot.minY + plot.height
+                            * Double((-partial.magnitudeDb / 80).clamped(to: 0...1))
+                        let isFundamental = partial.harmonicIndex == 1
+                        context.fill(
+                            Path(ellipseIn: CGRect(x: x - 3, y: y - 3, width: 6, height: 6)),
+                            with: .color(isFundamental ? MacTheme.accent : .primary)
+                        )
+                        let tag = partial.harmonicIndex > 0
+                            ? "H\(partial.harmonicIndex)"
+                            : (partial.noteName.isEmpty
+                                ? String(format: "%.0f", partial.freqHz)
+                                : partial.noteName.replacingOccurrences(of: "#", with: "♯"))
+                        let labelText = Text(String(format: "%@ %.1f", tag, partial.freqHz))
+                            .font(.system(size: 10, weight: isFundamental ? .semibold : .regular))
+                            .foregroundStyle(isFundamental ? MacTheme.accent : .secondary)
+                        let resolved = context.resolve(labelText)
+                        let labelSize = resolved.measure(in: size)
+                        let halfW = labelSize.width / 2
+                        let centerX = min(
+                            max(x, plot.minX + halfW + 2),
+                            max(plot.minX + halfW + 2, plot.maxX - halfW - 2)
+                        )
+                        let left = centerX - halfW
+                        if left >= lastLabelRight + 6 {
+                            let labelY = max(plot.minY + labelSize.height / 2 + 2, y - 11)
+                            context.draw(resolved, at: CGPoint(x: centerX, y: labelY), anchor: .center)
+                            lastLabelRight = centerX + halfW
+                        }
+                    }
+                    if let activeFraction {
+                        let x = plot.minX + plot.width * activeFraction
+                        var line = Path()
+                        line.move(to: CGPoint(x: x, y: plot.minY))
+                        line.addLine(to: CGPoint(x: x, y: plot.maxY))
+                        context.stroke(line, with: .color(.primary.opacity(0.7)), lineWidth: 1)
+                    }
+                }
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { value in
+                            let raw = (value.location.x - plot.minX) / plot.width
+                            pinnedFraction = min(1, max(0, raw))
+                        }
                 )
-                for partial in partials where partial.freqHz >= minHz && partial.freqHz <= maxHz {
-                    let x = plot.minX + plot.width * frequencyFraction(
-                        partial.freqHz,
-                        minHz: minHz,
-                        maxHz: maxHz
-                    )
-                    let y = plot.minY + plot.height
-                        * Double((-partial.magnitudeDb / 80).clamped(to: 0...1))
-                    context.fill(
-                        Path(ellipseIn: CGRect(x: x - 3, y: y - 3, width: 6, height: 6)),
-                        with: .color(.primary)
-                    )
+                .onContinuousHover { phase in
+                    switch phase {
+                    case .active(let location):
+                        guard plot.contains(location) else {
+                            hoverFraction = nil
+                            return
+                        }
+                        hoverFraction = min(1, max(0, (location.x - plot.minX) / plot.width))
+                    case .ended:
+                        hoverFraction = nil
+                    }
+                }
+            }
+
+            if let activeFraction, !live.isEmpty {
+                HStack {
+                    Text(cursorLabel(activeFraction))
+                        .font(.caption)
+                        .monospacedDigit()
+                        .foregroundStyle(MacTheme.accent)
+                    Spacer()
+                    if pinnedFraction != nil {
+                        Button("清除游标") { pinnedFraction = nil }
+                            .buttonStyle(.borderless)
+                            .font(.caption)
+                    }
                 }
             }
         }
+    }
+
+    private func cursorLabel(_ fraction: CGFloat) -> String {
+        let frequency = minHz * pow(maxHz / minHz, Double(fraction))
+        let index = min(live.count - 1, max(0, Int(fraction * CGFloat(live.count - 1))))
+        let nearest = partials.min {
+            abs(log($0.freqHz / frequency)) < abs(log($1.freqHz / frequency))
+        }
+        let note: String
+        if let nearest, abs(log(nearest.freqHz / frequency)) < 0.04, !nearest.noteName.isEmpty {
+            note = nearest.noteName.replacingOccurrences(of: "#", with: "♯")
+        } else {
+            note = "—"
+        }
+        return String(format: "游标  %.1f Hz   %.1f dB   %@", frequency, live[index], note)
     }
 
     private func drawSpectrum(
@@ -345,7 +481,12 @@ private struct DesktopPitchTraceChart: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let plot = CGRect(x: 48, y: 8, width: proxy.size.width - 60, height: proxy.size.height - 34)
+            let plot = CGRect(
+                x: 48,
+                y: 8,
+                width: max(1, proxy.size.width - 60),
+                height: max(1, proxy.size.height - 34)
+            )
             let bounds = pitchDisplayBounds(trace.map(\.midi))
             Canvas { context, _ in
                 for fraction in stride(from: 0.0, through: 1.0, by: 0.25) {
@@ -398,7 +539,12 @@ private struct DesktopWaveformChart: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let plot = CGRect(x: 48, y: 8, width: proxy.size.width - 60, height: proxy.size.height - 34)
+            let plot = CGRect(
+                x: 48,
+                y: 8,
+                width: max(1, proxy.size.width - 60),
+                height: max(1, proxy.size.height - 34)
+            )
             Canvas { context, _ in
                 for (fraction, label) in [(0.0, "+1"), (0.5, "0"), (1.0, "-1")] {
                     let y = plot.minY + plot.height * fraction
@@ -442,27 +588,47 @@ private struct DesktopWaterfallChart: View {
             let plot = CGRect(
                 x: 52,
                 y: 8,
-                width: max(1, proxy.size.width - 100),
+                width: max(1, proxy.size.width - 112),
                 height: max(1, proxy.size.height - 34)
             )
             Canvas { context, _ in
-                let rowHeight = plot.height / Double(max(rows.count, 256))
-                let columnWidth = plot.width / Double(max(columnCount, 1))
-                for (rowIndex, row) in rows.enumerated() {
-                    for (column, value) in row.enumerated() {
-                        context.fill(
-                            Path(
-                                CGRect(
-                                    x: plot.minX + Double(column) * columnWidth,
-                                    y: plot.minY + Double(rowIndex) * rowHeight,
-                                    width: columnWidth + 0.5,
-                                    height: rowHeight + 0.5
-                                )
-                            ),
-                            with: .color(MacTheme.heatColor(value))
-                        )
+                context.fill(Path(plot), with: .color(MacTheme.heatColor(-80)))
+                context.drawLayer { layer in
+                    layer.clip(to: Path(plot))
+                    let rowHeight = plot.height / Double(max(rows.count, 256))
+                    let columnWidth = plot.width / Double(max(columnCount, 1))
+                    for (rowIndex, row) in rows.enumerated() {
+                        for (column, value) in row.enumerated() {
+                            layer.fill(
+                                Path(
+                                    CGRect(
+                                        x: plot.minX + Double(column) * columnWidth,
+                                        y: plot.minY + Double(rowIndex) * rowHeight,
+                                        width: columnWidth + 0.5,
+                                        height: rowHeight + 0.5
+                                    )
+                                ),
+                                with: .color(MacTheme.heatColor(value))
+                            )
+                        }
+                    }
+                    for tick in professionalFrequencyTicks() {
+                        let x = plot.minX + plot.width * tick.fraction
+                        var line = Path()
+                        line.move(to: CGPoint(x: x, y: plot.minY))
+                        line.addLine(to: CGPoint(x: x, y: plot.maxY))
+                        layer.stroke(line, with: .color(.white.opacity(0.14)), lineWidth: 0.75)
+                    }
+                    for tick in professionalTimeTicks() {
+                        let y = plot.minY + plot.height * tick.fraction
+                        var line = Path()
+                        line.move(to: CGPoint(x: plot.minX, y: y))
+                        line.addLine(to: CGPoint(x: plot.maxX, y: y))
+                        layer.stroke(line, with: .color(.white.opacity(0.14)), lineWidth: 0.75)
                     }
                 }
+                context.stroke(Path(plot), with: .color(.secondary.opacity(0.25)), lineWidth: 1)
+
                 for tick in professionalTimeTicks() {
                     let y = plot.minY + plot.height * tick.fraction
                     context.draw(
@@ -481,18 +647,39 @@ private struct DesktopWaterfallChart: View {
                         anchor: .top
                     )
                 }
-                for index in 0..<5 {
-                    let fraction = Double(index) / 4
-                    let db = Float(-80 + index * 20)
-                    let y = plot.minY + plot.height * fraction
-                    context.fill(
-                        Path(CGRect(x: plot.maxX + 14, y: y, width: 14, height: 24)),
-                        with: .color(MacTheme.heatColor(db))
+
+                let legendRect = CGRect(
+                    x: plot.maxX + 12,
+                    y: plot.minY,
+                    width: 12,
+                    height: plot.height
+                )
+                context.fill(
+                    Path(legendRect),
+                    with: .linearGradient(
+                        Gradient(colors: [
+                            MacTheme.heatColor(0),
+                            MacTheme.heatColor(-20),
+                            MacTheme.heatColor(-40),
+                            MacTheme.heatColor(-60),
+                            MacTheme.heatColor(-80),
+                        ]),
+                        startPoint: CGPoint(x: legendRect.midX, y: legendRect.minY),
+                        endPoint: CGPoint(x: legendRect.midX, y: legendRect.maxY)
                     )
+                )
+                context.stroke(Path(legendRect), with: .color(.secondary.opacity(0.25)), lineWidth: 0.5)
+
+                let dbTicks = professionalDbTicks()
+                for (index, tick) in dbTicks.enumerated() {
+                    let y = legendRect.minY + legendRect.height * tick.fraction
+                    let anchor: UnitPoint = index == 0
+                        ? .topLeading
+                        : (index == dbTicks.count - 1 ? .bottomLeading : .leading)
                     context.draw(
-                        Text("\(Int(db))").font(.caption2).foregroundStyle(.secondary),
-                        at: CGPoint(x: plot.maxX + 33, y: y + 12),
-                        anchor: .leading
+                        Text(tick.label).font(.system(size: 9)).foregroundStyle(.secondary),
+                        at: CGPoint(x: legendRect.maxX + 5, y: y),
+                        anchor: anchor
                     )
                 }
             }

@@ -10,6 +10,8 @@ final class TuningForkViewModel: ObservableObject {
 
     private let toneProvider: (TunarConfig) -> [ReferenceTone]
     private let player: ReferenceTonePlaying
+    private var lastA4Hz: Double
+    private var lastTemperament: UInt8
 
     init(
         initialConfig: TunarConfig,
@@ -17,8 +19,13 @@ final class TuningForkViewModel: ObservableObject {
         player: ReferenceTonePlaying = ReferenceTonePlayer()
     ) {
         tones = toneProvider(initialConfig)
+        lastA4Hz = initialConfig.a4Hz
+        lastTemperament = initialConfig.temperament
         self.toneProvider = toneProvider
         self.player = player
+        if let real = player as? ReferenceTonePlayer {
+            real.onExternalStop = { [weak self] in self?.playingStep = nil }
+        }
     }
 
     func open() {
@@ -38,10 +45,18 @@ final class TuningForkViewModel: ObservableObject {
     }
 
     func refresh(_ config: TunarConfig) {
+        lastA4Hz = config.a4Hz
+        lastTemperament = config.temperament
         player.stop()
         selectedStep = nil
         playingStep = nil
         tones = toneProvider(config)
+    }
+
+    /// 仅在 A4 或平均律实际变化时刷新，避免切 Tab 回来误清空上次选择。
+    func refreshIfScaleChanged(_ config: TunarConfig) {
+        guard config.a4Hz != lastA4Hz || config.temperament != lastTemperament else { return }
+        refresh(config)
     }
 
     func close() {

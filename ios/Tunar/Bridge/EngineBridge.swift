@@ -5,6 +5,10 @@ private func coreCentsBetween(freq: Double, target: Double) -> Double? {
     centsBetween(freqHz: freq, targetHz: target)
 }
 
+private func coreMidiToFreq(midi: Int32, a4Hz: Double) -> Double {
+    midiToFreq(midi: midi, a4Hz: a4Hz)
+}
+
 private func coreWindFingeringChart(
     variantId: String,
     tongyinDegree: UInt8,
@@ -131,6 +135,9 @@ enum CorePresets {
     }
     static func centsBetween(freq: Double, target: Double) -> Double? {
         coreCentsBetween(freq: freq, target: target)
+    }
+    static func midiToFreq(midi: Int32, a4Hz: Double) -> Double {
+        coreMidiToFreq(midi: midi, a4Hz: a4Hz)
     }
     static func referenceTones(config: TunarConfig) -> [ReferenceTone] {
         UniffiPitchEngine(config: config).listReferenceTones()

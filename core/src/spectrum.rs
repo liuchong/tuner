@@ -377,25 +377,31 @@ pub fn match_chord(pcs: u16) -> Option<&'static str> {
     if pcs.count_ones() < 3 {
         return None;
     }
-    let mut subset_best: Option<&'static str> = None;
+    // 先尝试完全匹配
     for root in 0..12u16 {
-        // 模板音级掩码（相对 root 平移）
         for &(suffix, intervals) in CHORD_TEMPLATES {
             let mut mask = 0u16;
             for &iv in intervals {
                 mask |= 1 << ((root + iv as u16) % 12);
             }
-            // 完全匹配：直接命中
             if mask == pcs {
                 return Some(chord_name(root, suffix));
             }
-            // 子集匹配：模板 ⊆ 音集（记录第一个，模板已按大小降序）
-            if subset_best.is_none() && mask & pcs == mask {
-                subset_best = Some(chord_name(root, suffix));
+        }
+    }
+    // 再按模板音数降序做子集匹配，确保四音/三音模板优先于二音五度和弦
+    for &(suffix, intervals) in CHORD_TEMPLATES {
+        for root in 0..12u16 {
+            let mut mask = 0u16;
+            for &iv in intervals {
+                mask |= 1 << ((root + iv as u16) % 12);
+            }
+            if mask & pcs == mask {
+                return Some(chord_name(root, suffix));
             }
         }
     }
-    subset_best
+    None
 }
 
 /// 和弦名拼接（定长缓冲，返回 &'static 由调用方转换）。
@@ -650,5 +656,8 @@ mod tests {
         // C E G + D → Cadd9 完全匹配
         let mask2 = (1 << 0) | (1 << 2) | (1 << 4) | (1 << 7);
         assert_eq!(match_chord(mask2), Some("Cadd9"));
+        // 子集匹配外层按模板优先级：C+D+G+B 含 C5(2音, 根C=0) 与 Gmaj(3音, 根G=7)，应优先命中 Gmaj。
+        let mask3 = (1 << 0) | (1 << 2) | (1 << 7) | (1 << 11);
+        assert_eq!(match_chord(mask3), Some("Gmaj"));
     }
 }

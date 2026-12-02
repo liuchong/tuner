@@ -6,15 +6,26 @@ struct TunarApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootTabView()
-                .tunarTheme(darkScheme: settings.effectiveDarkScheme)
-                .onAppear { settings.applyToEngine() }
+            ThemedRootContainer(settings: settings)
         }
+    }
+}
+
+private struct ThemedRootContainer: View {
+    @ObservedObject var settings: SettingsStore
+    @Environment(\.colorScheme) private var systemScheme
+
+    var body: some View {
+        let isDark = settings.effectiveDarkScheme(system: systemScheme)
+        RootTabView()
+            .tunarTheme(darkScheme: isDark)
+            .onAppear { settings.applyToEngine() }
     }
 }
 
 /// 底部 5 tab（design-system §6.8）
 struct RootTabView: View {
+    @Environment(\.lumen) private var palette
     @State private var selected = LaunchOverrides.initialTab
     @StateObject private var practice = PracticeWorkspaceModel()
     @Environment(\.scenePhase) private var scenePhase
@@ -31,7 +42,7 @@ struct RootTabView: View {
             SettingsView()
                 .tabItem { Label("设置", systemImage: "gearshape") }.tag(4)
         }
-        .tint(Lumen.accent)
+        .tint(palette.accent)
         .environmentObject(practice)
         .onAppear { updateCapture() }
         .onChange(of: selected) { _, _ in updateCapture() }

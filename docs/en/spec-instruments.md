@@ -157,8 +157,9 @@ this section's layout and interaction, with their differences described in §4 a
 ## 6. Shakuhachi (`shakuhachi`, five holes)
 
 Models: 1.8 (D, closed D4), 1.6 (E), 2.0 (C), and 2.4 (A). The 1.8 basic pentatonic
-sequence is D F G A C (ro-tsu-re-chi-ha), including meri/kari labels and two octaves
-plus the upper register for 11 entries.
+sequence is D F G A C (ro-tsu-re-chi-ha) in pentatonic Yu mode (closed tube as degree `6`,
+solfège `6 1 2 3 5`, all five basic notes marked `in_scale = true`), including meri/kari
+labels and two octaves plus the upper register for 11 entries.
 
 Holes and interaction (2026-09-29): five holes, four on the front and one back (thumb)
 hole drawn in the back-hole color. Pattern strings run from hole 1 (lowest, right ring

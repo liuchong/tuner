@@ -323,6 +323,8 @@ final class CaptureHub: ObservableObject, @unchecked Sendable {
     private var calibrationLease=false
     private var inputPolicy=defaultInputPolicy()
     let events = PassthroughSubject<AnalysisFrame, Never>()
+    let rawEvents = PassthroughSubject<AnalysisFrame, Never>()
+    let a4Subject = CurrentValueSubject<Double, Never>(440.0)
     let measurements = PassthroughSubject<PracticeCaptureFrame, Never>()
     let calibrationRequests = PassthroughSubject<Void,Never>()
 
@@ -395,7 +397,9 @@ final class CaptureHub: ObservableObject, @unchecked Sendable {
 
     /// 设置变更即时下发（无需重启采集）。
     func applyConfig(_ newConfig: TunarConfig) {
+        let a4Changed = config.a4Hz != newConfig.a4Hz
         config = newConfig
+        if a4Changed { a4Subject.send(newConfig.a4Hz) }
         worker?.applyConfig(newConfig)
     }
 
@@ -462,8 +466,9 @@ final class CaptureHub: ObservableObject, @unchecked Sendable {
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.lifecycle.isCurrent(token) else {return}
                 var presented=display ?? packet.frame
-                if display == nil && packet.frame.inputDiagnostics != nil {presented.tuner=nil;presented.isHeld=false}
+                if display == nil && packet.frame.inputDiagnostics != nil {presented.tuner=nil;presented.isHeld=false;presented.signalState = .quiet}
                 self.events.send(presented)
+                self.rawEvents.send(packet.frame)
                 self.measurements.send(packet)
                 self.inputStatus=status
                 if status.calibration.state != .idle {self.calibrationRequested=false}

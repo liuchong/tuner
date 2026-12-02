@@ -278,6 +278,8 @@ namespace tunar_core {
     );
     // 两频率间的音分差：1200·log2(freq/target)（§4 公式；无效输入返回 null）
     f64? cents_between(f64 freq_hz, f64 target_hz);
+    // 按当前 A4 校准换算 MIDI 音高频率（Hz）；用于乐器面板按用户 A4 动态换算目标频点
+    f64 midi_to_freq(i32 midi, f64 a4_hz);
     // 任意 MIDI 音的唱名（随用户唱名体系/调式；用于乐器面板弦/孔唱名显示）
     string solfege_for_midi(SolfegeSystem system, KeyMode key, i32 midi);
     // 小工具页固定音频（§4e；频率不随 A4/律制变化）

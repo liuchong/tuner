@@ -358,6 +358,7 @@ pub(crate) struct SessionCore {
     latest: Option<PracticePoint>,
     held: Option<PracticePoint>,
     held_config: Option<PracticeConfig>,
+    held_summary: Option<NoteSummary>,
     previous: Option<PracticePoint>,
     available: bool,
     last_input_policy: Option<ResolvedInputPolicy>,
@@ -373,7 +374,8 @@ pub(crate) struct SessionCore {
     max_points: usize,
     max_bytes: usize,
     max_seconds: f64,
-    record_origin: Option<f64>,
+    recorded_seconds: f64,
+    last_recorded_time: Option<f64>,
 }
 impl Default for SessionCore {
     fn default() -> Self {
@@ -389,6 +391,7 @@ impl Default for SessionCore {
             latest: None,
             held: None,
             held_config: None,
+            held_summary: None,
             previous: None,
             available: true,
             last_input_policy: None,
@@ -404,7 +407,8 @@ impl Default for SessionCore {
             max_points: MAX_POINTS,
             max_bytes: MAX_FILE_BYTES,
             max_seconds: 600.,
-            record_origin: None,
+            recorded_seconds: 0.,
+            last_recorded_time: None,
         }
     }
 }
@@ -446,6 +450,7 @@ impl SessionCore {
         }
         self.break_pending = true;
         self.last_bucket = None;
+        self.last_recorded_time = None;
         self.reason = reason.into();
     }
     fn update_input_available(&mut self, available: bool) {
@@ -554,6 +559,7 @@ impl PracticeSession {
         if c.config != config {
             c.previous = c.held.take();
             c.held_config = None;
+            c.held_summary = None;
             c.config = config;
             c.break_pending = true;
             c.last_bucket = None;
@@ -669,6 +675,7 @@ impl PracticeSession {
         if config != c.config {
             c.previous = c.held.take();
             c.held_config = None;
+            c.held_summary = None;
             c.config = config;
             c.break_pending = true;
             c.last_bucket = None;
@@ -678,6 +685,7 @@ impl PracticeSession {
             if c.last_input_policy.is_some() {
                 c.previous = c.held.take();
                 c.held_config = None;
+                c.held_summary = None;
             }
             c.break_pending = true;
             c.last_bucket = None;
@@ -696,6 +704,7 @@ impl PracticeSession {
             {
                 c.previous = c.held.take();
                 c.held_config = None;
+                c.held_summary = None;
                 c.pause("采集已变化，请确认后继续记录");
                 time += 0.1;
             } else {
@@ -705,10 +714,16 @@ impl PracticeSession {
                 c.break_pending = true;
                 c.last_bucket = None;
             }
+        } else if c.latest.is_some() {
+            // 导入历史后恢复采集：与历史末点保持至少 0.1s 间断并切新段，避免时间戳重叠
+            time += 0.1;
+            c.break_pending = true;
+            c.last_bucket = None;
         }
         if c.break_pending {
             c.segment_id = c.segment_id.saturating_add(1);
             c.break_pending = false;
+            c.last_recorded_time = None;
         }
         c.last_capture = Some((
             generation,
@@ -719,8 +734,10 @@ impl PracticeSession {
         let mut point = c.point(frame, time, reference_active);
         let bucket = (raw_time * 10.).floor() as u64;
         if c.state == PracticeRecordingState::Recording && c.last_bucket != Some(bucket) {
-            let origin = *c.record_origin.get_or_insert(time);
-            if c.points.len() >= c.max_points || time - origin > c.max_seconds {
+            let delta = c
+                .last_recorded_time
+                .map_or(0., |prev| (time - prev).max(0.));
+            if c.points.len() >= c.max_points || c.recorded_seconds + delta > c.max_seconds {
                 c.pause("已达到测量点数或时长上限");
             } else {
                 point.id = c.next_id;
@@ -752,6 +769,8 @@ impl PracticeSession {
                     c.next_id = c.next_id.saturating_add(1);
                     c.payload_bytes += bytes;
                     c.last_bucket = Some(bucket);
+                    c.recorded_seconds += delta;
+                    c.last_recorded_time = Some(time);
                     if new_segment {
                         c.segments.push(segment);
                     }
@@ -767,6 +786,8 @@ impl PracticeSession {
         if point.valid {
             c.held_config = Some(c.config.clone());
             c.held = Some(point.clone());
+            c.held_summary =
+                stopped_summary_from_traces(c.live.iter(), point.config_id, point.time_seconds);
         }
         c.latest_config = Some(c.config.clone());
         c.latest = Some(point.clone());
@@ -834,7 +855,7 @@ impl PracticeSession {
             None
         };
         let summary = if source == PresentationSource::Held {
-            stopped_summary(&c)
+            c.held_summary.clone().or_else(|| stopped_summary(&c))
         } else {
             None
         };
@@ -1040,7 +1061,8 @@ impl PracticeSession {
         *c = SessionCore::default();
         c.config = config;
         c.points = file.points;
-        c.record_origin = c.points.first().map(|point| point.time_seconds);
+        c.recorded_seconds = recorded_duration(&c.points);
+        c.last_recorded_time = None;
         c.segments = file.segments;
         c.snapshots = file.snapshots;
         c.baseline_id = file.baseline_id;
@@ -1061,6 +1083,11 @@ impl PracticeSession {
             c.previous = c.held.take();
             c.held_config = None;
         }
+        c.held_summary = c.held.as_ref().and_then(|held| {
+            let traces: Vec<PracticeTracePoint> =
+                c.points.iter().map(PracticeTracePoint::from).collect();
+            stopped_summary_from_traces(traces.iter(), held.config_id, held.time_seconds)
+        });
         c.latest = latest;
         c.available = false;
         c.next_id = next;
@@ -1253,16 +1280,25 @@ fn weighted_quantile(spans: &[(f64, f64, f64)], q: f64) -> Option<f64> {
     }
     Some((low + high) / 2.)
 }
+fn recorded_duration(points: &[PracticePoint]) -> f64 {
+    points
+        .windows(2)
+        .filter(|w| w[0].segment_id == w[1].segment_id)
+        .map(|w| (w[1].time_seconds - w[0].time_seconds).max(0.))
+        .sum()
+}
 fn stopped_summary(c: &SessionCore) -> Option<NoteSummary> {
     let held = c.held.as_ref()?;
-    let end = held.time_seconds;
-    let points: Vec<_> = c
-        .live
-        .iter()
+    stopped_summary_from_traces(c.live.iter(), held.config_id, held.time_seconds)
+}
+fn stopped_summary_from_traces<'a>(
+    traces: impl Iterator<Item = &'a PracticeTracePoint>,
+    config_id: u32,
+    end: f64,
+) -> Option<NoteSummary> {
+    let points: Vec<_> = traces
         .filter(|p| {
-            p.config_id == held.config_id
-                && p.time_seconds >= end - 0.300001
-                && p.time_seconds <= end
+            p.config_id == config_id && p.time_seconds >= end - 0.300001 && p.time_seconds <= end
         })
         .collect();
     let mut spans = Vec::new();

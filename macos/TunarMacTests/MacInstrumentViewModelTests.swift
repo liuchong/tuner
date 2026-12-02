@@ -97,4 +97,31 @@ final class MacInstrumentViewModelTests: XCTestCase {
         vm.selectInstrument("guqin")
         XCTAssertEqual(vm.stringFigure, .guqin)
     }
+
+    func testA4CalibrationRecalibratesStringAndWindTargetsAndPreviewTitle() {
+        let events = PassthroughSubject<AnalysisFrame, Never>()
+        let a4 = CurrentValueSubject<Double, Never>(440.0)
+        let vm = InstrumentViewModel(
+            events: events.eraseToAnyPublisher(),
+            a4Publisher: a4.eraseToAnyPublisher(),
+            initialA4Hz: 440.0
+        )
+        vm.selectInstrument("guitar")
+        let a2Before = vm.strings.first { $0.midi == 45 }!.freqHz
+        XCTAssertEqual(a2Before, 110.0, accuracy: 0.05)
+
+        a4.send(442.0)
+        let exp = expectation(description: "A4 recalibration delivered on main")
+        DispatchQueue.main.async {
+            let a2After = vm.strings.first { $0.midi == 45 }!.freqHz
+            XCTAssertEqual(a2After, 110.5, accuracy: 0.05)
+
+            vm.selectInstrument("dongxiao")
+            let preview = vm.previewKeyDisplay(scope: .scale, steps: -3)
+            XCTAssertNotNil(preview)
+            XCTAssertNotEqual(preview, vm.keyDisplay)
+            exp.fulfill()
+        }
+        wait(for: [exp], timeout: 2.0)
+    }
 }

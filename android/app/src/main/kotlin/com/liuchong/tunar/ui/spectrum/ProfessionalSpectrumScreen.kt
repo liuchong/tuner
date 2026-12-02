@@ -48,6 +48,7 @@ import com.liuchong.tunar.audio.CaptureHub
 import com.liuchong.tunar.ui.common.AudioPermissionGate
 import com.liuchong.tunar.ui.theme.LocalLumenColors
 import com.liuchong.tunar.ui.theme.TunarTypography
+import com.liuchong.tunar.ui.tuner.TunerReading
 import com.liuchong.tunar.ui.tuner.TunerSignal
 import com.liuchong.tunar.ui.tuner.TunerViewModel
 import java.util.Locale
@@ -70,20 +71,33 @@ private enum class SpectrumRange {
     WIDE,
 }
 
-/** 独立专业频谱分析页面，共享 CaptureHub，不创建第二路麦克风。 */
+private data class FrozenSpectrumSnapshot(
+    val reading: TunerReading?,
+    val partials: List<Partial>,
+    val chord: String?,
+    val inputLevelDbfs: Float,
+    val wideSpectrumMaxHz: Double,
+    val sampleRateHz: Double,
+)
+
+/** 独立专业频谱分析页面，共享 CaptureHub 原始实时帧，不受主调音保持态影响。 */
 @Composable
 fun ProfessionalSpectrumScreen(
-    viewModel: TunerViewModel = viewModel(initializer = {
-        TunerViewModel(CaptureHub)
-    }),
+    viewModel: TunerViewModel = viewModel(
+        key = "professional-spectrum-tuner-vm",
+        initializer = {
+            TunerViewModel(CaptureHub, useRawEvents = true)
+        },
+    ),
     historyViewModel: SpectrumHistory = viewModel(key = "professional-spectrum-history"),
 ) {
     AudioPermissionGate(onGranted = viewModel::startCapture) {
         val state by viewModel.uiState.collectAsStateWithLifecycle()
         val colors = LocalLumenColors.current
-        val reading = (state.signal as? TunerSignal.Active)?.reading
+        val liveReading = (state.signal as? TunerSignal.Active)?.reading
         val historyState by historyViewModel.state.collectAsStateWithLifecycle()
         val paused = historyState.isPaused
+        var frozenSnapshot by remember { mutableStateOf<FrozenSpectrumSnapshot?>(null) }
         var viewMode by remember { mutableStateOf(ProfessionalViewMode.SPECTRUM) }
         var spectrumRange by remember { mutableStateOf(SpectrumRange.MUSICAL) }
 
@@ -95,20 +109,27 @@ fun ProfessionalSpectrumScreen(
                 waveformMax = state.waveformMax.asList(),
                 samplePosition = state.samplePosition,
                 sampleRateHz = state.sampleRateHz,
-                trackingMidi = reading
+                trackingMidi = liveReading
                     ?.takeIf {
                         state.signalState == SignalState.TRACKING && !state.isHeld
                     }
-                    ?.midi
-                    ?.toFloat(),
+                    ?.let { it.midi.toFloat() + (it.centsOff / 100.0).toFloat() },
             )
         }
-        val peakRows = professionalSpectrumRows(state.partials)
+        val activeSnapshot = if (paused) frozenSnapshot else null
+        val reading = if (paused) activeSnapshot?.reading else liveReading
+        val partials = activeSnapshot?.partials ?: state.partials
+        val chord = if (paused) activeSnapshot?.chord else state.chord
+        val inputLevelDbfs = activeSnapshot?.inputLevelDbfs ?: state.inputLevelDbfs
+        val wideSpectrumMaxHz = activeSnapshot?.wideSpectrumMaxHz ?: state.wideSpectrumMaxHz
+        val sampleRateHz = activeSnapshot?.sampleRateHz ?: state.sampleRateHz
+
+        val peakRows = professionalSpectrumRows(partials)
         val metrics = professionalSpectrumMetrics(
             reading = reading,
-            inputLevelDbfs = state.inputLevelDbfs,
-            partials = state.partials,
-            chord = state.chord,
+            inputLevelDbfs = inputLevelDbfs,
+            partials = partials,
+            chord = chord,
         )
 
         LazyColumn(
@@ -157,7 +178,20 @@ fun ProfessionalSpectrumScreen(
                         }
                         Surface(
                             onClick = {
-                                historyViewModel.isPaused = !paused
+                                if (!paused) {
+                                    frozenSnapshot = FrozenSpectrumSnapshot(
+                                        reading = liveReading,
+                                        partials = state.partials,
+                                        chord = state.chord,
+                                        inputLevelDbfs = state.inputLevelDbfs,
+                                        wideSpectrumMaxHz = state.wideSpectrumMaxHz,
+                                        sampleRateHz = state.sampleRateHz,
+                                    )
+                                    historyViewModel.isPaused = true
+                                } else {
+                                    frozenSnapshot = null
+                                    historyViewModel.isPaused = false
+                                }
                             },
                             shape = RoundedCornerShape(50),
                             color = if (paused) {
@@ -198,7 +232,7 @@ fun ProfessionalSpectrumScreen(
                                     Locale.US,
                                     "%s · 输入 %.1f dBFS",
                                     if (paused) "■ 已冻结" else "● 实时刷新",
-                                    state.inputLevelDbfs,
+                                    inputLevelDbfs,
                                 ),
                                 style = TunarTypography.caption,
                                 color = if (paused) colors.inkSecondary else colors.accent,
@@ -244,7 +278,7 @@ fun ProfessionalSpectrumScreen(
                                     PROFESSIONAL_SPECTRUM_MIN_HZ
                                 }
                                 val maxHz = if (wide) {
-                                    state.wideSpectrumMaxHz
+                                    wideSpectrumMaxHz
                                 } else {
                                     PROFESSIONAL_SPECTRUM_MAX_HZ
                                 }
@@ -270,7 +304,7 @@ fun ProfessionalSpectrumScreen(
                                         } else {
                                             historyState.peakSpectrum
                                         },
-                                        partials = state.partials,
+                                        partials = partials,
                                         minHz = minHz,
                                         maxHz = maxHz,
                                         ticks = ticks,
@@ -323,7 +357,7 @@ fun ProfessionalSpectrumScreen(
                                     )
                                 }
                                 WaveformTimeAxis(
-                                    sampleRateHz = state.sampleRateHz,
+                                    sampleRateHz = sampleRateHz,
                                     modifier = Modifier.padding(start = 58.dp),
                                 )
                             }
@@ -499,17 +533,48 @@ private fun SpectrumLineChart(
                     style = androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx()),
                 )
             }
-            partials.forEach { partial ->
-                if (partial.freqHz !in minHz..maxHz) return@forEach
-                val x = frequencyFraction(partial.freqHz, minHz, maxHz).toFloat() * size.width
-                val y = size.height * (
-                    1f - (
-                        (partial.magnitudeDb - PROFESSIONAL_SPECTRUM_FLOOR_DB) /
-                            -PROFESSIONAL_SPECTRUM_FLOOR_DB
-                        ).coerceIn(0f, 1f)
-                    )
-                drawCircle(colors.inkPrimary, radius = 4.dp.toPx(), center = Offset(x, y))
+            val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                textSize = 9.5.dp.toPx()
+                textAlign = Paint.Align.CENTER
             }
+            val placedBounds = mutableListOf<Triple<Float, Float, Float>>() // (left, right, y)
+            partials
+                .filter { it.freqHz in minHz..maxHz }
+                .sortedBy { it.freqHz }
+                .forEach { partial ->
+                    val x = frequencyFraction(partial.freqHz, minHz, maxHz).toFloat() * size.width
+                    val y = size.height * (
+                        1f - (
+                            (partial.magnitudeDb - PROFESSIONAL_SPECTRUM_FLOOR_DB) /
+                                -PROFESSIONAL_SPECTRUM_FLOOR_DB
+                            ).coerceIn(0f, 1f)
+                        )
+                    val isH1 = partial.harmonicIndex == 1u.toUByte()
+                    val markerColor = if (isH1) colors.tuneIn else colors.inkPrimary
+                    drawCircle(markerColor, radius = 4.dp.toPx(), center = Offset(x, y))
+                    val tag = buildString {
+                        if (partial.harmonicIndex > 0u) append("H${partial.harmonicIndex}")
+                        val cleanNote = partial.noteName.replace("#", "♯")
+                        if (cleanNote.isNotBlank()) {
+                            if (isNotEmpty()) append(' ')
+                            append(cleanNote)
+                        }
+                        if (isNotEmpty()) append(' ')
+                        append(String.format(Locale.US, "%.1fHz", partial.freqHz))
+                    }
+                    val halfW = labelPaint.measureText(tag) / 2f
+                    val lx = x.coerceIn(halfW + 2.dp.toPx(), (size.width - halfW - 2.dp.toPx()).coerceAtLeast(halfW + 2.dp.toPx()))
+                    var ly = (y - 8.dp.toPx()).coerceAtLeast(11.dp.toPx())
+                    val stepY = 12.dp.toPx()
+                    var tries = 0
+                    while (tries < 4 && placedBounds.any { (l, r, py) -> lx - halfW < r + 3.dp.toPx() && lx + halfW > l - 3.dp.toPx() && abs(ly - py) < stepY }) {
+                        ly = if (ly - stepY >= 11.dp.toPx()) ly - stepY else ly + stepY
+                        tries++
+                    }
+                    placedBounds.add(Triple(lx - halfW, lx + halfW, ly))
+                    labelPaint.color = (if (isH1) colors.tuneIn else colors.inkSecondary).toArgb()
+                    drawContext.canvas.nativeCanvas.drawText(tag, lx, ly, labelPaint)
+                }
             if (cursorFraction >= 0f) {
                 val x = cursorFraction * size.width
                 drawLine(colors.inkPrimary, Offset(x, 0f), Offset(x, size.height), 1.5f)

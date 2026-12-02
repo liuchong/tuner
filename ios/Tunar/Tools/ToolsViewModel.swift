@@ -14,6 +14,9 @@ final class ToolsViewModel: ObservableObject {
     ) {
         self.tones = tones
         self.player = player
+        if let real = player as? ReferenceTonePlayer {
+            real.onExternalStop = { [weak self] in self?.playingId = nil }
+        }
     }
 
     /// 点击正在播放的工具则停止，否则切换到该工具的频率。

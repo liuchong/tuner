@@ -117,7 +117,9 @@ fun InstrumentScreen(
                             ?: state.notes.firstOrNull { it.active } ?: state.notes.firstOrNull()
                         note?.let { onPractice(it.midi, state.instrumentId, state.variantId, it.fingeringId) }
                     } else {
-                        val note = state.strings.getOrNull(state.selectedStringIndex ?: 0)
+                        val note = state.selectedStringIndex?.let { state.strings.getOrNull(it) }
+                            ?: state.strings.firstOrNull { it.active }
+                            ?: state.strings.firstOrNull()
                         note?.let { onPractice(it.midi, state.instrumentId, state.tuningId, null) }
                     }
                 }) { Text("设为目标 · 练音") }
@@ -207,6 +209,7 @@ private fun ControlRow(state: InstrumentUiState, vm: InstrumentViewModel) {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             PillDropdown(
                 value = state.keyName,
+                selectedId = state.keyName,
                 options = state.keyNames.map { it to it },
                 onSelect = vm::selectWindKey,
                 accessibilityLabel = "${state.windFigure.displayName}型号，${state.keyName}",
@@ -228,6 +231,7 @@ private fun ControlRow(state: InstrumentUiState, vm: InstrumentViewModel) {
         val tuning: @Composable () -> Unit = {
             PillDropdown(
                 value = state.tuningName,
+                selectedId = state.tuningId,
                 options = state.tunings.map { it.id to it.displayName },
                 onSelect = vm::selectTuning,
                 accessibilityLabel = "定弦，${state.tuningName}",
@@ -347,6 +351,7 @@ internal fun <T> LumenSegmented(
 @Composable
 private fun PillDropdown(
     value: String,
+    selectedId: String,
     options: List<Pair<String, String>>,
     onSelect: (String) -> Unit,
     accessibilityLabel: String,
@@ -383,8 +388,22 @@ private fun PillDropdown(
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             options.forEach { (id, name) ->
+                val isSelected = id == selectedId
                 DropdownMenuItem(
-                    text = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    text = {
+                        Text(
+                            name,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = if (isSelected) colors.accent else colors.inkPrimary,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                        )
+                    },
+                    trailingIcon = if (isSelected) {
+                        { Icon(Icons.Filled.Check, contentDescription = "当前选中", tint = colors.accent, modifier = Modifier.size(16.dp)) }
+                    } else {
+                        null
+                    },
                     onClick = {
                         onSelect(id)
                         expanded = false

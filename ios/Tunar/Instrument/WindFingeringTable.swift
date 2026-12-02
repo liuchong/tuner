@@ -139,8 +139,9 @@ struct WindFingeringTable: View {
         .accessibilityLabel("\(figure.displayName)\(scope == .scale ? "主" : "十二音")指法表")
     }
 
+    @ViewBuilder
     private var titleRow: some View {
-        HStack(spacing: 8) {
+        let content = HStack(spacing: 8) {
             Text(displayedTitle)
                 .font(.system(size: metrics.titleFont, weight: .semibold))
                 .foregroundStyle(ink.accent)
@@ -155,24 +156,30 @@ struct WindFingeringTable: View {
                     .foregroundStyle(ink.inkFaint)
                     .lineLimit(1)
             }
-            if let onOpenDetail {
-                Button(action: onOpenDetail) {
-                    Label("十二音", systemImage: "arrow.up.left.and.arrow.down.right")
-                        .font(.system(size: metrics.titleFont - 2, weight: .medium))
-                        .foregroundStyle(ink.accent)
-                        .labelStyle(.titleAndIcon)
-                        .padding(.horizontal, 8)
-                        .frame(minHeight: 32)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("打开\(figure.displayName)十二音完整指法")
-                .accessibilityHint("显示十二孔位的低中高三个音区，资料缺失处留空")
+            if onOpenDetail != nil {
+                Label("十二音", systemImage: "arrow.up.left.and.arrow.down.right")
+                    .font(.system(size: metrics.titleFont - 2, weight: .medium))
+                    .foregroundStyle(ink.accent)
+                    .labelStyle(.titleAndIcon)
+                    .padding(.horizontal, 8)
+                    .frame(minHeight: 32)
             }
         }
         .padding(.horizontal, metrics.horizontalPadding)
         .padding(.top, 8)
         .padding(.bottom, 6)
+        .contentShape(Rectangle())
+
+        if let onOpenDetail {
+            Button(action: onOpenDetail) {
+                content
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("打开\(figure.displayName)十二音完整指法")
+            .accessibilityHint("显示十二孔位的低中高三个音区，资料缺失处留空")
+        } else {
+            content
+        }
     }
 
     private func registerGrid(width: CGFloat, height: CGFloat) -> some View {
@@ -249,8 +256,9 @@ struct WindFingeringTable: View {
         .frame(width: width, height: height)
     }
 
+    @ViewBuilder
     private func registerCell(_ note: ChartNoteUi) -> some View {
-        HStack(spacing: 2) {
+        let cell = HStack(spacing: 2) {
             Text(note.noteName.replacingOccurrences(of: "#", with: "♯"))
                 .font(.system(size: metrics.noteFont, weight: note.active ? .bold : .semibold))
                 .foregroundStyle(note.inScale ? ink.accent : ink.ink.opacity(0.65))
@@ -279,6 +287,12 @@ struct WindFingeringTable: View {
         .onTapGesture { vm.selectFingeringPreview(note.id, scope: scope) }
         .accessibilityElement(children: .contain)
         .accessibilityValue(accessibilityState(note))
+
+        if vm.supportsTongyin {
+            cell.simultaneousGesture(solfegeDragGesture)
+        } else {
+            cell
+        }
     }
 
     @ViewBuilder
@@ -301,7 +315,6 @@ struct WindFingeringTable: View {
         if vm.supportsTongyin {
             badge
                 .offset(y: solfegeDragOffset)
-                .gesture(solfegeDragGesture)
                 .accessibilityElement()
                 .accessibilityLabel(
                     "唱名\(shiftedSolfege(note.solfege, by: pendingSolfegeSteps))，"
@@ -324,7 +337,6 @@ struct WindFingeringTable: View {
     }
 
     private func isPinned(_ note: ChartNoteUi) -> Bool {
-        guard !note.active else { return false }
         switch scope {
         case .scale: return note.id == vm.scalePreviewNoteId
         case .chromatic: return note.id == vm.chromaticPreviewNoteId
@@ -332,8 +344,10 @@ struct WindFingeringTable: View {
     }
 
     private func accessibilityState(_ note: ChartNoteUi) -> String {
+        let pinned = isPinned(note)
+        if note.active && pinned { return "实时命中，已钉住" }
         if note.active { return "实时命中" }
-        return isPinned(note) ? "已钉住" : "未选中"
+        return pinned ? "已钉住" : "未选中"
     }
 
     private func techniqueMark(_ note: ChartNoteUi) -> String? {
@@ -350,9 +364,14 @@ struct WindFingeringTable: View {
     }
 
     private var displayedTitle: String {
-        guard pendingSolfegeSteps != 0,
-              let separator = title.range(of: " · ")
-        else { return title }
+        guard pendingSolfegeSteps != 0 else { return title }
+        if let preview = vm.previewKeyDisplay(scope: scope, steps: pendingSolfegeSteps) {
+            if scope == .chromatic, title.contains("十二孔位三音区") {
+                return "\(preview) · 十二孔位三音区"
+            }
+            return preview
+        }
+        guard let separator = title.range(of: " · ") else { return title }
         return "筒音作\(shiftedSolfege(currentTongyinSolfege, by: pendingSolfegeSteps))"
             + String(title[separator.lowerBound...])
     }
@@ -361,6 +380,7 @@ struct WindFingeringTable: View {
         let step = metrics.dragStep
         return DragGesture(minimumDistance: 6)
             .onChanged { value in
+                guard abs(value.translation.height) >= abs(value.translation.width) else { return }
                 let delta = value.translation.height - lastDragTranslation
                 lastDragTranslation = value.translation.height
                 var offset = solfegeDragOffset + delta

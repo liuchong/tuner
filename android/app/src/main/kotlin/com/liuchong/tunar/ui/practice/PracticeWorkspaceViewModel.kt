@@ -120,7 +120,13 @@ class PracticeWorkspaceViewModel : ViewModel() {
         if (acquired) { CaptureHub.release(); acquired = false }
         submit { session.pause(); _state.value = _state.value.copy(referencePlaying = false) }
     }
-    fun start() = submit { session.start() }
+    fun start() = submit {
+        if (!CaptureHub.running.value) {
+            _state.value = _state.value.copy(error = "麦克风采集未就绪，请先开启权限或重试输入")
+            return@submit
+        }
+        session.start()
+    }
     fun pause() = submit { session.pause() }
     fun finish() = submit { session.finish() }
     fun clear() = submit { session.clear(); selection = null; _state.value = _state.value.copy(summaries = emptyList()) }

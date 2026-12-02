@@ -81,6 +81,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.abs
+import uniffi.tunar_core.SignalState
 import uniffi.tunar_core.SolfegeSystem
 
 /** 准音区（±cents）。 */
@@ -92,8 +93,16 @@ private enum class PanelKind { KEY, TEMPERAMENT }
 /** 音名文本：变音记号 ♯ 以 0.62em 上标显示（design-system §4）。 */
 @Composable
 fun noteNameText(noteName: String) = buildAnnotatedString {
+    if (noteName.isEmpty()) {
+        append("—")
+        return@buildAnnotatedString
+    }
     val sharp = noteName.contains('#')
     val base = noteName.replace("#", "")
+    if (base.isEmpty()) {
+        append("—")
+        return@buildAnnotatedString
+    }
     append(base[0].toString())
     if (sharp) {
         withStyle(SpanStyle(fontSize = 0.62.em, baselineShift = BaselineShift.Superscript)) {
@@ -153,7 +162,9 @@ fun TunerScreen(
         val state by viewModel.uiState.collectAsStateWithLifecycle()
 
         val reading = (state.signal as? TunerSignal.Active)?.reading
-        val inTune = reading != null && abs(reading.centsOff) <= IN_TUNE_CENTS
+        val inTune = reading != null &&
+            state.signalState == SignalState.TRACKING &&
+            abs(reading.centsOff) <= IN_TUNE_CENTS
 
         // 触觉（§8）：进入准音区边沿单 tick；保持 500ms 双 tick
         LaunchedEffect(inTune) {
@@ -185,6 +196,7 @@ fun TunerScreen(
         // 浮动面板状态 + 展开动画（spring scale 0.92→1 + fade，220ms）
         var openPanel by remember { mutableStateOf<PanelKind?>(null) }
         var anchorBottomPx by remember { mutableIntStateOf(0) }
+        var containerHeightPx by remember { mutableIntStateOf(0) }
         val panelAnim = remember { Animatable(0f) }
         LaunchedEffect(openPanel != null) {
             panelAnim.animateTo(
@@ -195,7 +207,11 @@ fun TunerScreen(
         val panelSink = panelAnim.value
 
         AuroraBackground(tuneCents = reading?.let { animatedCents.value }) {
-            Box(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .onGloballyPositioned { containerHeightPx = it.size.height },
+            ) {
                 // 主内容（面板展开时下沉 8dp + scale 0.98）
                 Column(
                     modifier = Modifier
@@ -211,19 +227,10 @@ fun TunerScreen(
                 ) {
                     // 左音叉与右 PRO 严格镜像，不改变主体布局。
                     Row(modifier = Modifier.fillMaxWidth()) {
-                        Box(modifier = Modifier.size(width = 54.dp, height = 32.dp)) {
-                            TuningForkBadge(
-                                playing = forkState.playingStep != null,
-                                onClick = forkVm::open,
-                            )
-                            if (forkState.selectedStep != null) {
-                                QuickPlaybackBadge(
-                                    playing = forkState.playingStep != null,
-                                    onClick = forkVm::toggleSelected,
-                                    modifier = Modifier.offset(y = 36.dp),
-                                )
-                            }
-                        }
+                        TuningForkBadge(
+                            playing = forkState.playingStep != null,
+                            onClick = forkVm::open,
+                        )
                         Spacer(modifier = Modifier.weight(1f))
                         ProBadge(
                             enabled = settings.proMode,
@@ -263,8 +270,12 @@ fun TunerScreen(
                             ?: colors.inkFaint.copy(alpha = 0.6f),
                         modifier = Modifier
                             .alpha(
-                                (if (lowConfidence) 0.4f else 1f) *
-                                    state.displayStrength,
+                                if (reading == null) {
+                                    0.6f
+                                } else {
+                                    (if (lowConfidence) 0.4f else 1f) *
+                                        state.displayStrength.coerceAtLeast(0.35f)
+                                },
                             )
                             .graphicsLayer {
                                 scaleX = noteScale.value
@@ -332,8 +343,8 @@ fun TunerScreen(
                     }
                     Spacer(modifier = Modifier.weight(0.4f))
 
-                    // 数据胶囊行：Hz / ±c / 清晰度%（+ PRO 律制偏差）
-                    Row {
+                    // 数据胶囊行：Hz / ±c / 清晰度%（+ PRO 律制偏差；窄屏可横向滑动防溢出）
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState())) {
                         DataCapsule(
                             reading?.let { String.format(Locale.US, "%.1f Hz", it.freqHz) }
                                 ?: "— Hz",
@@ -428,6 +439,23 @@ fun TunerScreen(
                     Spacer(modifier = Modifier.height(TunarSpacing.sm))
                 }
 
+                // 音叉快捷停止/继续胶囊：挂在外层 Box 以保证完整点击命中区，不挤占主列布局
+                if (forkState.selectedStep != null) {
+                    QuickPlaybackBadge(
+                        playing = forkState.playingStep != null,
+                        onClick = forkVm::toggleSelected,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(start = TunarSpacing.page, top = TunarSpacing.page + 36.dp)
+                            .graphicsLayer {
+                                translationY = panelSink * 8.dp.toPx()
+                                val s = 1f - 0.02f * panelSink
+                                scaleX = s
+                                scaleY = s
+                            },
+                    )
+                }
+
                 // 浮动面板遮罩（点击收起）
                 if (panelSink > 0f) {
                     Box(
@@ -437,13 +465,22 @@ fun TunerScreen(
                             .background(Color.Black)
                             .clickable { openPanel = null },
                     )
-                    // 浮动卡片（锚定胶囊行下方，spring 展开）
+                    // 浮动卡片（锚定胶囊行下方并钳制在容器可见范围内，避免矮屏底部溢出）
                     val density = LocalDensity.current
+                    var panelHeightPx by remember { mutableIntStateOf(0) }
+                    val topMarginPx = with(density) { 12.dp.roundToPx() }
+                    val desiredY = anchorBottomPx + with(density) { (TunarSpacing.page + 8.dp).roundToPx() }
+                    val maxY = if (containerHeightPx > 0 && panelHeightPx > 0) {
+                        (containerHeightPx - panelHeightPx - topMarginPx).coerceAtLeast(topMarginPx)
+                    } else {
+                        desiredY
+                    }
                     Surface(
                         modifier = Modifier
                             .align(Alignment.TopCenter)
+                            .onGloballyPositioned { panelHeightPx = it.size.height }
                             .offset {
-                                IntOffset(0, anchorBottomPx + with(density) { 32.dp.roundToPx() })
+                                IntOffset(0, desiredY.coerceIn(topMarginPx, maxY))
                             }
                             .fillMaxWidth(0.88f)
                             .graphicsLayer {

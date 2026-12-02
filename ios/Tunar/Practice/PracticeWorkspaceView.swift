@@ -18,6 +18,11 @@ struct PracticeMeasurementDocument: FileDocument {
 struct PracticeWorkspaceView: View {
     @ObservedObject var model: PracticeWorkspaceModel
     @ObservedObject private var hub = CaptureHub.shared
+    @Environment(\.scenePhase) private var scenePhase
+    #if os(macOS)
+    @ObservedObject private var settings = SettingsStore.shared
+    @StateObject private var forkVm = TuningForkViewModel(initialConfig: SettingsStore.shared.toTunarConfig())
+    #endif
     @State private var snapshotName = ""
     @State private var showingImport = false
     @State private var showRealtimeAnalysis = false
@@ -34,13 +39,14 @@ struct PracticeWorkspaceView: View {
 
     var body: some View {
         GeometryReader { geometry in
+            let dockedInspector = PracticeWorkspaceLayout.showsInspector(contentWidth: geometry.size.width)
             VStack(spacing: 12) {
-                toolbar
+                toolbar(showsInspector: dockedInspector)
                 if hub.startFailed {
                     HStack { Text("麦克风启动失败"); Button("重试") { model.retryCapture() } }
                         .foregroundStyle(.red)
                 }
-                if AVCaptureDevice.authorizationStatus(for: .audio) == .denied || AVCaptureDevice.authorizationStatus(for: .audio) == .restricted {
+                if model.micAuthStatus == .denied || model.micAuthStatus == .restricted {
                     HStack {
                         Text("需要麦克风权限才能实时测量，已有记录可继续回看")
                         Button("系统设置") {
@@ -55,7 +61,7 @@ struct PracticeWorkspaceView: View {
                 }
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
-                        if PracticeWorkspaceLayout.showsInspector(contentWidth: geometry.size.width) {
+                        if dockedInspector {
                             HStack(alignment: .top, spacing: 20) {
                                 mainPanels(height: geometry.size.height)
                                 VStack(alignment: .leading, spacing: 20) { inspector; snapshotList }.frame(width: 280)
@@ -63,26 +69,50 @@ struct PracticeWorkspaceView: View {
                         } else {
                             mainPanels(height: geometry.size.height)
                         }
+                        if model.presentation.source == .held, let summary = model.presentation.summary {
+                            Text("停吹前摘要：中位 \(summary.medianCents, specifier: "%.1f")c · 波动 \(summary.lowCents, specifier: "%.1f")…\(summary.highCents, specifier: "%.1f")c · 有效 \(summary.validSeconds, specifier: "%.2f") 秒")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        if model.presentation.source == .held && model.presentation.summary == nil {
+                            Text("短音，未形成摘要")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        if let previous = model.presentation.previousMeasurement {
+                            Text("前一条件结果 · \(previous.targetName.replacingOccurrences(of: "#", with: "♯")) · \(previous.frame.measuredFreqHz ?? previous.frame.tuner?.freqHz ?? 0, specifier: "%.2f") Hz · \(previous.cents ?? 0, specifier: "%.1f")c")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                         statistics
-                        if !PracticeWorkspaceLayout.showsInspector(contentWidth: geometry.size.width) { snapshotList }
+                        if !dockedInspector { snapshotList }
                     }
                     .padding(.bottom, 4)
                 }
-                if model.presentation.source == .held, let summary=model.presentation.summary {
-                    Text("停吹前摘要：中位 \(summary.medianCents,specifier:"%.1f")c · 波动 \(summary.lowCents,specifier:"%.1f")…\(summary.highCents,specifier:"%.1f")c · 有效\(summary.validSeconds,specifier:"%.2f")秒").font(.caption).foregroundStyle(.secondary)
-                }
-                if model.presentation.source == .held && model.presentation.summary == nil {Text("短音，未形成摘要").font(.caption).foregroundStyle(.secondary)}
-                if let previous = model.presentation.previousMeasurement {
-                    Text("前一条件结果 · \(previous.targetName) · \(previous.frame.measuredFreqHz ?? previous.frame.tuner?.freqHz ?? 0,specifier:"%.2f") Hz · \(previous.cents ?? 0,specifier:"%.1f")c").font(.caption).foregroundStyle(.secondary)
-                }
-                LiveInputStatusView(status:hub.inputStatus,compact:true)
+                LiveInputStatusView(status: hub.inputStatus, compact: true)
                 sessionControls
             }
             .padding(16)
+            .onChange(of: dockedInspector) { _, isDocked in
+                if isDocked { showInspector = false }
+            }
         }
         .sheet(isPresented: $showRealtimeAnalysis) {
             #if os(macOS)
-            DesktopAnalysisView().frame(minWidth: 760, minHeight: 600)
+            VStack(spacing: 0) {
+                HStack {
+                    Text("实时专业声音分析")
+                        .font(.headline)
+                    Spacer()
+                    Button("关闭") { showRealtimeAnalysis = false }
+                        .keyboardShortcut(.cancelAction)
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
+                Divider()
+                DesktopAnalysisView()
+            }
+            .frame(minWidth: 760, minHeight: 620)
             #else
             NavigationStack { ProfessionalSpectrumView().toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { showRealtimeAnalysis = false } } } }
             #endif
@@ -102,7 +132,30 @@ struct PracticeWorkspaceView: View {
         .confirmationDialog("清空本次测量？命名快照和已保存文件会保留。", isPresented: $showClear) {
             Button("清空测量", role: .destructive) { model.clear() }
         }
-        .onAppear { restoreSelection() }
+        .onAppear {
+            model.refreshMicAuthStatus()
+            restoreSelection()
+            #if os(macOS)
+            forkVm.refreshIfScaleChanged(settings.toTunarConfig())
+            #endif
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                model.refreshMicAuthStatus()
+            } else {
+                #if os(macOS)
+                forkVm.stopForBackground()
+                #endif
+            }
+        }
+        #if os(macOS)
+        .onDisappear {
+            forkVm.stopForBackground()
+            forkVm.close()
+        }
+        .onChange(of: settings.a4Hz) { _, _ in forkVm.refreshIfScaleChanged(settings.toTunarConfig()) }
+        .onChange(of: settings.temperament) { _, _ in forkVm.refreshIfScaleChanged(settings.toTunarConfig()) }
+        #endif
         .onChange(of: model.status.selectionStartId) { _, _ in restoreSelection() }
         .onChange(of: model.status.selectionEndId) { _, _ in restoreSelection() }
         .onChange(of: model.trace.count) { _, _ in restoreSelection() }
@@ -110,10 +163,10 @@ struct PracticeWorkspaceView: View {
         .onChange(of: model.wide) { _, _ in model.refreshComparison() }
     }
 
-    private var toolbar: some View {
+    private func toolbar(showsInspector: Bool) -> some View {
         ViewThatFits(in: .horizontal) {
-            HStack { taskPicker; Spacer(); contextControls }
-            VStack(alignment: .leading) { taskPicker; contextControls }
+            HStack { taskPicker; Spacer(); contextControls(showsInspector: showsInspector) }
+            VStack(alignment: .leading) { taskPicker; contextControls(showsInspector: showsInspector) }
         }
     }
     private var taskPicker: some View {
@@ -121,17 +174,35 @@ struct PracticeWorkspaceView: View {
             ForEach(PracticeTask.allCases, id: \.self) { Text($0.rawValue).tag($0) }
         }.pickerStyle(.segmented).frame(maxWidth: 330).accessibilityIdentifier("practice.task")
     }
-    private var contextControls: some View {
+    private func contextControls(showsInspector: Bool) -> some View {
         HStack {
+            #if os(macOS)
+            Button {
+                if forkVm.isOpen { forkVm.close() } else { forkVm.open() }
+            } label: {
+                Label("音叉", systemImage: "tuningfork")
+            }
+            .popover(isPresented: Binding(get: { forkVm.isOpen }, set: { if !$0 { forkVm.close() } })) {
+                MacTuningForkPopover(vm: forkVm)
+                    .frame(width: 340, height: 380)
+            }
+            if forkVm.selectedStep != nil {
+                Button(forkVm.playingStep == nil ? "▶ 继续音叉" : "■ 停止音叉") {
+                    forkVm.toggleSelected()
+                }
+            }
+            #endif
             Button(model.config.targetStep == nil && model.config.targetMidi == nil && model.config.targetHz == nil ? "自动识别 · 选目标" : "目标已锁定") { showTarget = true }
                 .accessibilityIdentifier("practice.target")
-            Button { showInspector = true } label: { Label("详情", systemImage: "slider.horizontal.3") }
+            if !showsInspector {
+                Button { showInspector = true } label: { Label("详情", systemImage: "slider.horizontal.3") }
+            }
             Menu {
                 Button("实时专业分析工具") { showRealtimeAnalysis = true }
                 Button("打开测量 JSON") { showingImport = true }
                 Button("保存完整测量 JSON") { export(csv: false) }
                 Button("导出全部 CSV") { export(csv: true) }
-                Button("导出选区 CSV") { export(csv: true, selection: true) }.disabled(model.trace.isEmpty)
+                Button("导出选区 CSV") { export(csv: true, selection: true) }.disabled(model.trace.count < 2)
                 Divider()
                 Button("清空测量", role: .destructive) { showClear = true }
             } label: { Label("文件", systemImage: "doc") }
@@ -161,14 +232,26 @@ struct PracticeWorkspaceView: View {
                 PracticeNeedle(cents: model.presentation.displayCents, range: range, tolerance: model.displayConfig.toleranceCents).frame(height: height < 760 ? 42 : 64)
             }
             HStack(alignment: .firstTextBaseline, spacing: 20) {
-                Text(model.point?.targetName.isEmpty == false ? model.point!.targetName : "—")
+                Text(
+                    model.point?.targetName.isEmpty == false
+                        ? model.point!.targetName.replacingOccurrences(of: "#", with: "♯")
+                        : "—"
+                )
                     .font(.system(size: model.task == .analyze ? 40 : PracticeWorkspaceLayout.noteSize(availableHeight: height), weight: .semibold, design: .rounded))
                     .lineLimit(1).minimumScaleFactor(0.6)
                 VStack(alignment: .leading) {
                     Text(model.point?.cents.map { String(format: "%+.1f cents", $0) } ?? "请发声")
                         .font(model.task == .analyze ? .title3 : .title).monospacedDigit()
-                    Text(model.point?.frame.tuner.map { String(format: "%.1f Hz", $0.freqHz) } ?? "—")
-                        .font(.callout).foregroundStyle(.secondary).monospacedDigit()
+                    HStack(spacing: 8) {
+                        Text(
+                            model.point.flatMap { $0.frame.measuredFreqHz ?? $0.frame.tuner?.freqHz }
+                                .map { String(format: "%.1f Hz", $0) } ?? "—"
+                        )
+                        if let solfege = model.point?.frame.tuner?.solfege, !solfege.isEmpty {
+                            Text("· \(solfege.replacingOccurrences(of: "#", with: "♯"))")
+                        }
+                    }
+                    .font(.callout).foregroundStyle(.secondary).monospacedDigit()
                 }
             }.accessibilityIdentifier("practice.reading")
             HStack {
@@ -223,8 +306,17 @@ struct PracticeWorkspaceView: View {
                 }
                 if let error = model.comparisonError { Text(error).font(.caption).foregroundStyle(.orange) }
                 if !point.frame.partials.isEmpty {
-                    Text(point.frame.partials.map { String(format: "H%d %.1f Hz · %.1f dBFS", $0.harmonicIndex, $0.freqHz, $0.magnitudeDb) }.joined(separator: "   "))
-                        .font(.caption).textSelection(.enabled)
+                    Text(
+                        point.frame.partials.map { partial in
+                            let label = partial.harmonicIndex > 0
+                                ? "H\(partial.harmonicIndex)"
+                                : (partial.noteName.isEmpty
+                                    ? "峰"
+                                    : partial.noteName.replacingOccurrences(of: "#", with: "♯"))
+                            return String(format: "%@ %.1f Hz · %.1f dBFS", label, partial.freqHz, partial.magnitudeDb)
+                        }.joined(separator: "   ")
+                    )
+                    .font(.caption).textSelection(.enabled)
                 }
             } else { Text("请发声，或打开已有测量").foregroundStyle(.secondary).frame(height: 180) }
         }
@@ -247,11 +339,17 @@ struct PracticeWorkspaceView: View {
                     WindTubeFigure(kind: WindFigureKind(instrumentId: model.displayConfig.instrumentId), holes: note.holes,
                         backHoleCount: Int(variant.backHoleCount), highlighted: true, ink: figureInk)
                         .frame(width: 90, height: 250)
-                    VStack(alignment: .leading) { Text(note.noteName).font(.title); Text(note.label).font(.callout) }
+                    VStack(alignment: .leading) {
+                        Text(note.noteName.replacingOccurrences(of: "#", with: "♯")).font(.title)
+                        Text(note.label).font(.callout)
+                    }
                 }
                 Text("目标主指法示范 · 不代表实测按法").font(.caption).foregroundStyle(.secondary)
             } else {
-                Text(model.displayConfig.instrumentId.isEmpty ? "从乐器页预览指法，再设为练习目标" : "目标乐器：\(model.displayConfig.instrumentId)")
+                let instrumentLabel = CorePresets.instruments()
+                    .first { $0.id == model.displayConfig.instrumentId }?.displayName
+                    ?? model.displayConfig.instrumentId
+                Text(model.displayConfig.instrumentId.isEmpty ? "从乐器页预览指法，再设为练习目标" : "目标乐器：\(instrumentLabel)")
                     .font(.callout).foregroundStyle(.secondary)
             }
             Button(model.referencePlaying ? "停止参考音" : "试听目标音") { model.toggleReference() }
@@ -275,7 +373,11 @@ struct PracticeWorkspaceView: View {
                     key: KeyMode(tonicPc: 0, mode: .major), temperament: model.config.temperament))
                 ForEach(tones, id: \.stepFromA4) { tone in
                     Button { model.lockReference(step: tone.stepFromA4); showTarget = false } label: {
-                        HStack { Text(tone.noteName); Spacer(); Text(String(format: "%.1f Hz · 步 %d", tone.frequencyHz, tone.stepFromA4)).foregroundStyle(.secondary) }
+                        HStack {
+                            Text(tone.noteName.replacingOccurrences(of: "#", with: "♯"))
+                            Spacer()
+                            Text(String(format: "%.1f Hz · 步 %d", tone.frequencyHz, tone.stepFromA4)).foregroundStyle(.secondary)
+                        }
                     }
                 }
             }.navigationTitle("锁定练习目标")
@@ -296,7 +398,7 @@ struct PracticeWorkspaceView: View {
                     Slider(value: Binding(get: {
                         Double(model.status.reviewId.flatMap { id in model.trace.firstIndex { $0.id == id } } ?? model.trace.count - 1)
                     }, set: { value in
-                        let index = min(model.trace.count - 1, max(0, Int(value)))
+                        let index = min(model.trace.count - 1, max(0, Int(value.rounded())))
                         model.review(id: model.trace[index].id)
                     }), in: 0...Double(max(1, model.trace.count - 1)), step: 1).accessibilityLabel("测量时间轴")
                     Button { model.stepReview(direction: 1) } label: { Image(systemName: "forward.frame") }
@@ -347,8 +449,12 @@ struct PracticeWorkspaceView: View {
         selectionStart = Double(a) / Double(model.trace.count - 1)
         selectionEnd = Double(b) / Double(model.trace.count - 1)
     }
-    private var selectedStartIndex: Int { Int(min(selectionStart, selectionEnd) * Double(max(0, model.trace.count - 1))) }
-    private var selectedEndIndex: Int { Int(max(selectionStart, selectionEnd) * Double(max(0, model.trace.count - 1))) }
+    private var selectedStartIndex: Int {
+        Int((min(selectionStart, selectionEnd) * Double(max(0, model.trace.count - 1))).rounded())
+    }
+    private var selectedEndIndex: Int {
+        Int((max(selectionStart, selectionEnd) * Double(max(0, model.trace.count - 1))).rounded())
+    }
     private var snapshotList: some View {
         DisclosureGroup("比较快照（\(model.snapshots.count)/8）") {
             VStack(alignment: .leading) {
@@ -497,3 +603,60 @@ private struct PracticeEnvelope: View {
         }.accessibilityLabel("分析窗口最小最大包络，幅度负一到正一，不是音频录音")
     }
 }
+
+#if os(macOS)
+private struct MacTuningForkPopover: View {
+    @ObservedObject var vm: TuningForkViewModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("固定音高音叉")
+                        .font(.headline)
+                    Text("当前平均律 · 点击播放，再点击停止")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("关闭") { vm.close() }
+                    .keyboardShortcut(.cancelAction)
+            }
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 88), spacing: 8)], spacing: 8) {
+                    ForEach(vm.tones, id: \.stepFromA4) { tone in
+                        let playing = vm.playingStep == tone.stepFromA4
+                        let selected = vm.selectedStep == tone.stepFromA4
+                        Button { vm.toggle(tone) } label: {
+                            VStack(spacing: 3) {
+                                Text(tone.noteName.replacingOccurrences(of: "#", with: "♯"))
+                                    .font(.headline)
+                                Text(String(format: "%.1f Hz", tone.frequencyHz))
+                                    .font(.caption.monospacedDigit())
+                                if abs(tone.centsFromNote) >= 0.05 {
+                                    Text(String(format: "%+.1fc", tone.centsFromNote))
+                                        .font(.caption2.monospacedDigit())
+                                }
+                            }
+                            .foregroundStyle(playing ? Color.white : Color.primary)
+                            .frame(maxWidth: .infinity, minHeight: 58)
+                            .background(
+                                playing
+                                    ? Color.accentColor
+                                    : selected ? Color.accentColor.opacity(0.16) : Color.secondary.opacity(0.08),
+                                in: RoundedRectangle(cornerRadius: 10)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 10)
+                                    .stroke(selected ? Color.accentColor : Color.secondary.opacity(0.2))
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+        .padding(16)
+    }
+}
+#endif

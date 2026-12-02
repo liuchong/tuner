@@ -12,8 +12,10 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.border
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -84,6 +87,9 @@ fun MetronomeScreen(
     val context = LocalContext.current
 
     LaunchedEffect(state.playing) { if (!state.playing) MetronomeService.stop(context) }
+    LaunchedEffect(state.playing, state.bpm) {
+        if (state.playing) MetronomeService.updateBpm(context, state.bpm)
+    }
 
     // 通知栏停止按钮 → 停止播放
     DisposableEffect(Unit) {
@@ -113,7 +119,10 @@ fun MetronomeScreen(
 
     AuroraBackground(tuneCents = null) {
     Column(
-        modifier = Modifier.fillMaxSize().padding(16.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         // BPM 环 + 垂直拨轮（design-system §6.5）
@@ -150,18 +159,39 @@ fun MetronomeScreen(
             beatUnit = state.beatUnit,
         )
 
-        // 滑杆 + 步进 + tap
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            OutlinedButton(onClick = { viewModel.adjustBpm(-5) }) { Text("-5") }
-            OutlinedButton(onClick = { viewModel.adjustBpm(-1) }) { Text("-1") }
+        // 滑杆 + 步进 + tap（紧凑内边距，保证窄屏 Slider 有充足拖动空间）
+        val stepPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            OutlinedButton(
+                onClick = { viewModel.adjustBpm(-5) },
+                contentPadding = stepPadding,
+                modifier = Modifier.defaultMinSize(minWidth = 40.dp, minHeight = 36.dp),
+            ) { Text("-5") }
+            OutlinedButton(
+                onClick = { viewModel.adjustBpm(-1) },
+                contentPadding = stepPadding,
+                modifier = Modifier.defaultMinSize(minWidth = 40.dp, minHeight = 36.dp),
+            ) { Text("-1") }
             Slider(
                 value = state.bpm.toFloat(),
                 onValueChange = { viewModel.setBpm(it.toDouble()) },
                 valueRange = 30f..250f,
-                modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                modifier = Modifier.weight(1f),
             )
-            OutlinedButton(onClick = { viewModel.adjustBpm(1) }) { Text("+1") }
-            OutlinedButton(onClick = { viewModel.adjustBpm(5) }) { Text("+5") }
+            OutlinedButton(
+                onClick = { viewModel.adjustBpm(1) },
+                contentPadding = stepPadding,
+                modifier = Modifier.defaultMinSize(minWidth = 40.dp, minHeight = 36.dp),
+            ) { Text("+1") }
+            OutlinedButton(
+                onClick = { viewModel.adjustBpm(5) },
+                contentPadding = stepPadding,
+                modifier = Modifier.defaultMinSize(minWidth = 40.dp, minHeight = 36.dp),
+            ) { Text("+5") }
         }
         OutlinedButton(onClick = { viewModel.tap() }) { Text("TAP 测速") }
 
@@ -183,38 +213,58 @@ fun MetronomeScreen(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // 重音圆点行（点击循环 重拍/普通/静音；当前拍放大高亮）
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        // 重音圆点行（>6 拍分两行防窄屏溢出，单点保留 40dp 触控热区）
+        val beatRows = if (state.accents.size > 6) {
+            val split = (state.accents.size + 1) / 2
+            listOf(0 until split, split until state.accents.size)
+        } else {
+            listOf(state.accents.indices)
+        }
+        val dotColors = LocalLumenColors.current
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            state.accents.forEachIndexed { i, accent ->
-                val isCurrent = state.playing && state.currentBeat == i
-                val colors = LocalLumenColors.current
-                // 重拍实心 / 普通半透 / 静音空心（形状+填充双重编码）
-                val dotModifier = Modifier
-                    .size(if (isCurrent) 18.dp else 12.dp)
-                    .clip(CircleShape)
-                    .clickable { viewModel.cycleAccent(i) }
-                when (accent) {
-                    TickAccent.ACCENT -> Box(
-                        dotModifier.background(
-                            if (isCurrent) colors.accent else colors.inkPrimary,
-                        ),
-                    )
-                    TickAccent.NORMAL -> Box(
-                        dotModifier.background(
-                            (if (isCurrent) colors.accent else colors.inkPrimary)
-                                .copy(alpha = 0.4f),
-                        ),
-                    )
-                    TickAccent.MUTED -> Box(
-                        dotModifier.border(
-                            1.5.dp,
-                            if (isCurrent) colors.accent else colors.inkSecondary,
-                            CircleShape,
-                        ),
-                    )
+            beatRows.forEach { indices ->
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    indices.forEach { i ->
+                        val accent = state.accents[i]
+                        val isCurrent = state.playing && state.currentBeat == i
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .clickable { viewModel.cycleAccent(i) },
+                        ) {
+                            val dotModifier = Modifier
+                                .size(if (isCurrent) 18.dp else 12.dp)
+                                .clip(CircleShape)
+                            when (accent) {
+                                TickAccent.ACCENT -> Box(
+                                    dotModifier.background(
+                                        if (isCurrent) dotColors.accent else dotColors.inkPrimary,
+                                    ),
+                                )
+                                TickAccent.NORMAL -> Box(
+                                    dotModifier.background(
+                                        (if (isCurrent) dotColors.accent else dotColors.inkPrimary)
+                                            .copy(alpha = 0.4f),
+                                    ),
+                                )
+                                TickAccent.MUTED -> Box(
+                                    dotModifier.border(
+                                        1.5.dp,
+                                        if (isCurrent) dotColors.accent else dotColors.inkSecondary,
+                                        CircleShape,
+                                    ),
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -247,7 +297,7 @@ fun MetronomeScreen(
             )
         }
 
-        Spacer(modifier = Modifier.weight(1f))
+        Spacer(modifier = Modifier.height(16.dp))
 
         // 播放/停止大按钮（design-system §6.4：全宽 72dp、圆角 28dp，播放中 tune/off 红）
         Button(

@@ -9589,6 +9589,17 @@ public func listWindVariants(instrumentId: String) -> [WindVariant]  {
 })
 }
 /**
+ * 按当前 A4 校准基准换算 MIDI 音高频率（Hz）；A4 无效时安全回退 440Hz。
+ */
+public func midiToFreq(midi: Int32, a4Hz: Double) -> Double  {
+    return try!  FfiConverterDouble.lift(try! rustCall() {
+    uniffi_tunar_core_fn_func_midi_to_freq(
+        FfiConverterInt32.lower(midi),
+        FfiConverterDouble.lower(a4Hz),$0
+    )
+})
+}
+/**
  * 任意 MIDI 音的唱名（按唱名体系与调式；乐器面板弦/孔唱名随用户配置重算用）。
  */
 public func solfegeForMidi(system: SolfegeSystem, key: KeyMode, midi: Int32) -> String  {
@@ -9650,6 +9661,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_tunar_core_checksum_func_list_wind_variants() != 56998) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_tunar_core_checksum_func_midi_to_freq() != 26088) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_tunar_core_checksum_func_solfege_for_midi() != 52856) {

@@ -5,7 +5,7 @@ plugins {
 
 android {
     namespace = "com.liuchong.tunar.corebinding"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         minSdk = 26
@@ -42,5 +42,5 @@ android {
 
 dependencies {
     // UniFFI Kotlin 绑定运行时需要 JNA（Android AAR 版）
-    api("net.java.dev.jna:jna:5.14.0@aar")
+    api("net.java.dev.jna:jna:5.17.0@aar")
 }

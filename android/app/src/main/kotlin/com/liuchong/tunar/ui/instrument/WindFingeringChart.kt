@@ -88,6 +88,7 @@ private val CELL_SHAPE = RoundedCornerShape(5.dp)
 private val SOLFEGE_STEPS = listOf("1", "#1", "2", "#2", "3", "4", "#4", "5", "#5", "6", "b7", "7")
 private val NATURAL_SOLFEGE_STEPS = listOf("1", "2", "3", "4", "5", "6", "7")
 private val NATURAL_DEGREES = listOf(0, 2, 4, 5, 7, 9, 11)
+private val TONIC_NAMES = listOf("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
 
 /** 保证大图始终按当前孔制绘制；无预览 / 异常短数据时按全闭补齐。 */
 internal fun normalizedDiagramHoles(note: ChartNoteUi?, holeCount: Int): List<HoleMark> {
@@ -181,6 +182,7 @@ internal fun WindFingeringPanel(
     modifier: Modifier = Modifier,
 ) {
     var showDetail by remember { mutableStateOf(false) }
+    LaunchedEffect(showDetail) { viewModel.setDetailOpen(showDetail) }
     val colors = LocalLumenColors.current
     Box(
         modifier = modifier
@@ -328,15 +330,29 @@ internal fun WindFingeringTable(
         pendingSteps += progress.committedSteps
     }
     val displayedTitle = if (pendingSteps != 0 && title.contains(" · ")) {
-        val tongyin = SOLFEGE_STEPS[steppedTongyinDegree(tongyinDegree, pendingSteps, naturalScaleOnly)]
-        "筒音作$tongyin" + title.substring(title.indexOf(" · "))
+        val nextDegree = steppedTongyinDegree(tongyinDegree, pendingSteps, naturalScaleOnly)
+        val tongyin = SOLFEGE_STEPS[nextDegree]
+        val suffix = title.substring(title.indexOf(" · "))
+        val updatedSuffix = Regex(""" · ([A-G]#?)宫""").replace(suffix) { m ->
+            val oldPc = TONIC_NAMES.indexOf(m.groupValues[1])
+            if (oldPc >= 0) {
+                val newPc = Math.floorMod(oldPc - (nextDegree - tongyinDegree), 12)
+                " · ${TONIC_NAMES[newPc]}宫"
+            } else {
+                m.value
+            }
+        }
+        "筒音作$tongyin$updatedSuffix"
     } else {
         title
     }
 
     Column(modifier = modifier) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 4.dp, top = 8.dp, bottom = 4.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (onOpenDetail != null) Modifier.clickable(onClick = onOpenDetail) else Modifier)
+                .padding(start = 4.dp, top = 8.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -525,7 +541,7 @@ private fun RegisterColumn(
                         RegisterCell(
                             note = note,
                             registerTitle = figure.registerTitle(register),
-                            pinned = previewFingeringId == note.fingeringId && !note.active,
+                            pinned = previewFingeringId == note.fingeringId,
                             solfegeShift = solfegeShift,
                             naturalScaleOnly = naturalScaleOnly,
                             transposable = transposable,
@@ -564,12 +580,13 @@ private fun RegisterCell(
         modifier = Modifier
             .height(CELL_HEIGHT)
             .background(if (note.active) ink.accent.copy(alpha = 0.14f) else androidx.compose.ui.graphics.Color.Transparent, CELL_SHAPE)
-            .then(if (pinned) Modifier.border(1.dp, ink.accent, CELL_SHAPE) else Modifier)
+            .then(if (pinned) Modifier.border(1.2.dp, ink.accent, CELL_SHAPE) else Modifier)
             .clickable(onClick = onPreview)
             .padding(horizontal = 2.dp)
             .semantics {
                 contentDescription = "$registerTitle，${note.noteName}，唱名$solfege"
                 stateDescription = when {
+                    note.active && pinned -> "实时命中，已钉住"
                     note.active -> "实时命中"
                     pinned -> "已钉住"
                     else -> "未选中"

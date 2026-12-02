@@ -17,6 +17,7 @@ struct TunerView: View {
     @State private var openPanel: PanelKind?
     @State private var panelAnchor: CGFloat = 0
     @State private var permissionDenied = false
+    @State private var inTuneTask: Task<Void, Never>?
 
     private enum PanelKind { case key, temperament }
 
@@ -26,7 +27,7 @@ struct TunerView: View {
     }
 
     private var inTune: Bool {
-        reading != nil && abs(reading!.centsOff) <= 5
+        vm.signalState == .tracking && reading != nil && abs(reading!.centsOff) <= 5
     }
 
     var body: some View {
@@ -72,6 +73,7 @@ struct TunerView: View {
                             }
                         }
                         .padding(.bottom, Lumen.Spacing.sm)
+                        .zIndex(2)
 
                         // 表盘（顶部固定区域）
                         HaloDial(
@@ -87,7 +89,7 @@ struct TunerView: View {
                         // 音名读数（表盘正下方，与表盘明确分离）
                         ZStack {
                             Text("A♯4").font(Lumen.displayNote).hidden()
-                            if let name = reading?.noteName {
+                            if let name = reading?.noteName, !name.isEmpty {
                                 Text(noteNameText(name))
                                     .font(Lumen.displayNote)
                                     .foregroundStyle(Lumen.tuneColor(of: animatedCents, palette))
@@ -131,27 +133,31 @@ struct TunerView: View {
                         }
                         .background(
                             GeometryReader { g in
-                                Color.clear.onAppear {
-                                    panelAnchor = g.frame(in: .global).maxY
-                                }
+                                let anchorY = g.frame(in: .named("tunerRoot")).maxY
+                                Color.clear
+                                    .onAppear { panelAnchor = anchorY }
+                                    .onChange(of: anchorY) { _, newValue in panelAnchor = newValue }
                             }
                         )
 
                         Spacer().frame(maxHeight: .infinity)
 
                         // 数据胶囊行
-                        HStack(spacing: Lumen.Spacing.sm) {
-                            DataCapsule(reading.map { String(format: "%.1f Hz", $0.freqHz) } ?? "— Hz",
-                                        palette.inkPrimary)
-                            DataCapsule(reading.map { String(format: "%+.1fc", $0.centsOff) } ?? "—",
-                                        reading.map { Lumen.tuneColor(of: Float($0.centsOff), palette) }
-                                            ?? palette.inkSecondary)
-                            DataCapsule(reading.map { String(format: "清晰度 %.0f%%", $0.clarity * 100) } ?? "清晰度 —",
-                                        palette.inkSecondary)
-                            if settings.proMode, let r = reading {
-                                DataCapsule(String(format: "%d-TET %+d", r.temperament, Int(r.temperamentCents)),
-                                            palette.accent)
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: Lumen.Spacing.sm) {
+                                DataCapsule(reading.map { String(format: "%.1f Hz", $0.freqHz) } ?? "— Hz",
+                                            palette.inkPrimary)
+                                DataCapsule(reading.map { String(format: "%+.1fc", $0.centsOff) } ?? "—",
+                                            reading.map { Lumen.tuneColor(of: Float($0.centsOff), palette) }
+                                                ?? palette.inkSecondary)
+                                DataCapsule(reading.map { String(format: "清晰度 %.0f%%", $0.clarity * 100) } ?? "清晰度 —",
+                                            palette.inkSecondary)
+                                if settings.proMode, let r = reading {
+                                    DataCapsule(String(format: "%d-TET %+d", r.temperament, Int(r.temperamentCents)),
+                                                palette.accent)
+                                }
                             }
+                            .frame(minWidth: max(0, geo.size.width - Lumen.Spacing.page * 2))
                         }
 
                         Spacer().frame(maxHeight: .infinity)
@@ -197,11 +203,16 @@ struct TunerView: View {
 
                     // 浮动面板遮罩 + 卡片
                     if openPanel != nil {
+                        let estimatedPanelHeight: CGFloat = openPanel == .key ? 260 : 220
+                        let panelTop = min(
+                            max(panelAnchor + 8, 56),
+                            max(56, geo.size.height - estimatedPanelHeight)
+                        )
                         Color.black.opacity(0.38)
                             .ignoresSafeArea()
                             .onTapGesture { openPanel = nil }
                         VStack {
-                            Spacer().frame(height: panelAnchor + 32)
+                            Spacer().frame(height: panelTop)
                             Group {
                                 switch openPanel {
                                 case .key:
@@ -242,6 +253,7 @@ struct TunerView: View {
                             .transition(.opacity.combined(with: .scale(scale: 0.94)))
                     }
                 }
+                .coordinateSpace(name: "tunerRoot")
             }
         }
         .fullScreenCover(isPresented: $showingPractice) {
@@ -251,16 +263,18 @@ struct TunerView: View {
             }.onDisappear { practice.stopReference() }
         }
         .onAppear {
-            forkVm.refresh(settings.toTunarConfig())
+            forkVm.refreshIfScaleChanged(settings.toTunarConfig())
             requestPermissionAndStart()
         }
         .onDisappear {
+            inTuneTask?.cancel()
+            inTuneTask = nil
             forkVm.stopForBackground()
             forkVm.close()
             vm.releaseCapture()
         }
-        .onChange(of: settings.a4Hz) { _, _ in forkVm.refresh(settings.toTunarConfig()) }
-        .onChange(of: settings.temperament) { _, _ in forkVm.refresh(settings.toTunarConfig()) }
+        .onChange(of: settings.a4Hz) { _, _ in forkVm.refreshIfScaleChanged(settings.toTunarConfig()) }
+        .onChange(of: settings.temperament) { _, _ in forkVm.refreshIfScaleChanged(settings.toTunarConfig()) }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { forkVm.stopForBackground() }
         }
@@ -270,12 +284,16 @@ struct TunerView: View {
             }
         }
         .onChange(of: inTune) { _, newValue in
+            inTuneTask?.cancel()
+            inTuneTask = nil
             if newValue {
                 TunarHaptics.shared.tick()
                 withAnimation(.easeInOut(duration: 0.15)) { noteScale = 1.06 }
                 withAnimation(.easeInOut(duration: 0.15).delay(0.15)) { noteScale = 1.0 }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                    if inTune { TunarHaptics.shared.doubleTick() }
+                inTuneTask = Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(500))
+                    guard !Task.isCancelled, inTune else { return }
+                    TunarHaptics.shared.doubleTick()
                 }
             }
         }
@@ -437,6 +455,8 @@ struct DataCapsule: View {
         Text(text)
             .font(Lumen.caption)
             .foregroundStyle(color)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
             .background(palette.bgSurface, in: Capsule())

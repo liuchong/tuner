@@ -34,9 +34,15 @@ class TuningForkViewModel(
     )
     val uiState: StateFlow<TuningForkUiState> = _uiState.asStateFlow()
 
+    private var lastScaleKey: Pair<Double, UByte> =
+        stream.config.value.a4Hz to stream.config.value.temperament
+
     init {
         viewModelScope.launch {
             stream.config.collect { config ->
+                val scaleKey = config.a4Hz to config.temperament
+                if (scaleKey == lastScaleKey) return@collect
+                lastScaleKey = scaleKey
                 val tones = toneProvider(config)
                 if (_uiState.value.playingStep != null) {
                     player.stop()

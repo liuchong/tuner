@@ -35,6 +35,9 @@ class CaptureHubCore(
     private val _events = MutableStateFlow<AnalysisFrame?>(null)
     override val events: StateFlow<AnalysisFrame?> = _events.asStateFlow()
 
+    private val _rawEvents = MutableStateFlow<AnalysisFrame?>(null)
+    override val rawEvents: StateFlow<AnalysisFrame?> = _rawEvents.asStateFlow()
+
     private val _running = MutableStateFlow(false)
     override val running: StateFlow<Boolean> = _running.asStateFlow()
 
@@ -123,8 +126,9 @@ class CaptureHubCore(
                             if(calibrationRequested && !eng.inputStatus().outputActive && !affected && !context.metronomeActive){eng.beginNoiseCalibration(false);calibrationRequested=false}
                             val result=eng.analyzeInput(frame.asList(),context)
                             if(captureGeneration==generation) {
-                            val display=eng.presentationFrame() ?: if(result.inputDiagnostics!=null)result.copy(tuner=null,isHeld=false)else result
+                            val display=eng.presentationFrame() ?: if(result.inputDiagnostics!=null)result.copy(tuner=null,isHeld=false,signalState=SignalState.QUIET)else result
                             _events.value=display
+                            _rawEvents.value=result
                             _measurements.value=PracticeCaptureFrame(result,config.copy(sampleRate=result.sampleRateHz,frameHopSamples=bootConfig.frameHopSamples),captureGeneration.toULong(),affected)
                             _inputStatus.value=eng.inputStatus().let { current -> if(calibrationRequested)current.copy(calibration=current.calibration.copy(state=CalibrationState.MEASURING,reason="正在停止播放，等待输入及输出保护结束…")) else current }
                             }
@@ -143,9 +147,13 @@ class CaptureHubCore(
             // 权限被收回/设备占用等：优雅降级
             Log.w(TAG, "采集启动失败", e)
             src.stop()
-            eng.close()
-            engine = null; source = null
+            synchronized(analysisLock) {
+                eng.close()
+                engine = null
+            }
+            source = null
             _running.value = false
+            _inputStatus.value = _inputStatus.value.copy(available = false, outputActive = false)
             inputFailure("麦克风启动失败，请检查权限或输入设备后重试")
         }
     }
@@ -155,8 +163,10 @@ class CaptureHubCore(
         generation += 1L
         source?.stop()
         source = null
-        engine?.close()
-        engine = null
+        synchronized(analysisLock) {
+            engine?.close()
+            engine = null
+        }
         _running.value = false
         _inputStatus.value=_inputStatus.value.copy(available=false,outputActive=false,calibration=CalibrationStatus(CalibrationState.IDLE,null,0.0,"输入已变化，请重新测环境"))
     }
@@ -193,6 +203,7 @@ object CaptureHub : TunarEventStream, TunarConfigSink {
     fun retry() = impl.retry()
     val measurements get() = impl.measurements
     override val events get() = impl.events
+    override val rawEvents get() = impl.rawEvents
     override val running get() = impl.running
     override val config get() = impl.config
     override fun acquire() = impl.acquire()

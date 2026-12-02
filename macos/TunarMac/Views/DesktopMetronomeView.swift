@@ -5,18 +5,25 @@ struct DesktopMetronomeView: View {
 
     var body: some View {
         MacPageBackground {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    Text("节拍器")
-                        .font(.largeTitle.bold())
-                    Text("节奏和采样位置由共享 Rust 核心调度")
-                        .foregroundStyle(.secondary)
-                    HStack(alignment: .top, spacing: 16) {
-                        tempoCard
-                        soundCard
+            GeometryReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text("节拍器")
+                            .font(.largeTitle.bold())
+                        Text("节奏和采样位置由共享 Rust 核心调度")
+                            .foregroundStyle(.secondary)
+                        if DesktopLayout.columns(for: proxy.size.width) == 2 {
+                            HStack(alignment: .top, spacing: 16) {
+                                tempoCard
+                                soundCard
+                            }
+                        } else {
+                            tempoCard
+                            soundCard
+                        }
                     }
+                    .padding(24)
                 }
-                .padding(24)
             }
         }
         .onDisappear { vm.pause() }
@@ -66,7 +73,10 @@ struct DesktopMetronomeView: View {
                         Text("\(beats)/\(unit)").tag("\(beats)/\(unit)")
                     }
                 }
-                HStack(spacing: 8) {
+                LazyVGrid(
+                    columns: [GridItem(.adaptive(minimum: 44, maximum: 56), spacing: 8)],
+                    spacing: 8
+                ) {
                     ForEach(vm.accents.indices, id: \.self) { index in
                         Button {
                             vm.cycleAccent(index)

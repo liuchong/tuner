@@ -267,16 +267,24 @@ impl MetronomeCore {
         // 合法性：间隔对应 BPM 在 [30,250] → 间隔 ∈ [sr*60/250, sr*60/30]
         let min_d = self.sample_rate * 60.0 / 250.0;
         let max_d = self.sample_rate * 60.0 / 30.0;
+        let newest_d = intervals[0] as f64;
+        if newest_d < min_d || newest_d > max_d {
+            // 最新一拍距离上一拍已越界（例如停顿后再打）：开启新序列，仅保留当前拍
+            self.tap_count = 1;
+            return self.bpm;
+        }
         let mut valid = [0u64; 4];
         let mut n_valid = 0;
         for &d in intervals.iter().take(n_intervals) {
-            if d as f64 >= min_d && d as f64 <= max_d {
+            if (d as f64) >= min_d && (d as f64) <= max_d {
                 valid[n_valid] = d;
                 n_valid += 1;
+            } else {
+                // 遇到停顿断层即止，不混入旧序列的历史间隔
+                break;
             }
         }
         if n_valid == 0 {
-            // 间隔越界：重置序列
             self.tap_count = 1;
             return self.bpm;
         }
@@ -649,5 +657,24 @@ mod tests {
         let mut ticks = TickList::default();
         m.render_into(&mut buf, 64, &mut ticks);
         assert!(buf.iter().any(|&v| v != 0.0));
+    }
+
+    #[test]
+    fn tap_after_long_pause_resets_without_stale_interval_pollution() {
+        let mut m = make(120.0);
+        // 先以 120 BPM（22050 采样间隔）连敲 3 次
+        m.tap(0);
+        m.tap(22_050);
+        let fast = m.tap(44_100);
+        assert!((fast - 120.0).abs() < 0.5);
+
+        // 停顿 4 秒（超出 30 BPM 上限 2 秒）后改按 60 BPM（44100 采样）敲击
+        let paused = m.tap(44_100 + 176_400);
+        assert!((paused - 120.0).abs() < 0.5);
+        let slow = m.tap(44_100 + 176_400 + 44_100);
+        assert!(
+            (slow - 60.0).abs() < 0.5,
+            "长停顿后不应混入旧 120 BPM 间隔，实测 {slow}"
+        );
     }
 }

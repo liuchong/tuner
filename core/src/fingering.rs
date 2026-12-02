@@ -494,7 +494,7 @@ impl WindVariantDef {
     /// 宫音 pitch class：宫 = 筒音 − 筒音半音级。
     ///
     /// 筒音作 5 → 宫 = 筒音 − 7；作 1 → 宫 = 筒音；作 2 → 宫 = 筒音 − 2。
-    /// 固定音阶类（尺八）以筒音为宫，忽略 `tongyin_degree`。
+    /// 固定音阶类（尺八）以筒音为五声羽调主音，忽略 `tongyin_degree`。
     pub fn tonic_pc(&self, tongyin_degree: u8) -> u8 {
         let degree = if self.supports_tongyin() {
             (tongyin_degree % 12) as i32
@@ -594,7 +594,11 @@ pub fn pattern_label(pattern: &str) -> String {
     let mut touched: Vec<usize> = open.iter().chain(half.iter()).copied().collect();
     touched.sort_unstable();
     if !touched.iter().enumerate().all(|(k, &i)| k == i) {
-        return format!("闭第{}孔", numerals(&closed));
+        return if half.is_empty() {
+            format!("闭第{}孔", numerals(&closed))
+        } else {
+            format!("闭第{}孔·第{}孔半开", numerals(&closed), numerals(&half))
+        };
     }
     match (open.is_empty(), half.is_empty()) {
         (false, true) => format!("开第{}孔", numerals(&open)),
@@ -633,6 +637,22 @@ pub fn hole_label(system: &HoleSystemDef, semitones: i32) -> String {
         }
     };
     format!("{base}{}", octave_suffix(semitones))
+}
+
+/// 判断孔位组合是否为八孔洞箫的正规顺开指法（第 2、6 辅助孔常闭不视为叉指）。
+pub fn is_xiao8_regular_pattern(pattern: &str) -> bool {
+    matches!(
+        pattern,
+        "CCCCCCCC"
+            | "OCCCCCCC"
+            | "OOCCCCCC"
+            | "OCOCCCCC"
+            | "OCOOCCCC"
+            | "OCOOOCCC"
+            | "OCOOOOCC"
+            | "OCOOOCOC"
+            | "OCOOOCOO"
+    )
 }
 
 /// 将孔位分到「顺开」或「组合」展示列。
@@ -772,9 +792,12 @@ mod tests {
         assert_eq!(hole_label(&XIAO_8, 14), "开第一孔·超吹");
         // 22 半音换用另一种叉口，名称随实测孔位变化。
         assert_eq!(hole_label(&XIAO_8, 22), "闭第三四五六八孔·超吹");
-        // 高音区孔位自成一套：24 半音用低音叉口，25 半音是全新组合。
+        // 高音区孔位自成一套：24 半音用低音叉口，25 半音是含半孔的全新组合。
         assert_eq!(hole_label(&XIAO_8, 24), "闭第二五六七孔·超吹二");
-        assert_eq!(hole_label(&XIAO_8, 25), "闭第一二六七八孔·超吹二");
+        assert_eq!(
+            hole_label(&XIAO_8, 25),
+            "闭第一二六七八孔·第五孔半开·超吹二"
+        );
     }
 
     #[test]

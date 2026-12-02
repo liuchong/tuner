@@ -32,7 +32,10 @@ final class SettingsStore: ObservableObject {
         didSet { save("keyMode", keyMode.index); applyToEngine() }
     }
     @Published var noiseGateDbfs: Double {
-        didSet { save("noiseGateDbfs", noiseGateDbfs);gateMode = .manual; applyToEngine() }
+        didSet {
+            save("noiseGateDbfs", noiseGateDbfs)
+            if !suppressApply { gateMode = .manual; applyToEngine() }
+        }
     }
     @Published var themeMode: ThemeMode {
         didSet { save("themeMode", themeMode.rawValue); objectWillChange.send() }
@@ -52,8 +55,19 @@ final class SettingsStore: ObservableObject {
     @Published var gateHysteresisDb: Double { didSet {save("input.hysteresis",gateHysteresisDb);applyToEngine()} }
     private let defaults: UserDefaults
     private let synchronizeEngine: Bool
+    private var suppressApply = false
     var inputPolicy: InputPolicy {InputPolicy(gateMode:gateMode,profile:inputProfile,manualOpenDbfs:Float(noiseGateDbfs),manualHysteresisDb:Float(gateHysteresisDb),response:responseMode,hold:holdMode)}
-    func restoreInputDefaults(){noiseGateDbfs = -45;gateHysteresisDb=3;inputProfile = .general;responseMode = .balanced;holdMode = .untilNext;gateMode = .auto}
+    func restoreInputDefaults(){
+        suppressApply = true
+        noiseGateDbfs = -45
+        gateHysteresisDb = 3
+        inputProfile = .general
+        responseMode = .balanced
+        holdMode = .untilNext
+        gateMode = .auto
+        suppressApply = false
+        applyToEngine()
+    }
 
 
     init(defaults: UserDefaults = .standard, synchronizeEngine: Bool = true) {
@@ -117,9 +131,17 @@ final class SettingsStore: ObservableObject {
         )
     }
 
+    func effectiveDarkScheme(system: ColorScheme) -> Bool {
+        switch themeMode {
+        case .system: return system == .dark
+        case .light: return false
+        case .dark: return true
+        }
+    }
+
     /// 应用设置到运行中的引擎（即时生效）。
     func applyToEngine() {
-        guard synchronizeEngine else{return}
+        guard synchronizeEngine, !suppressApply else { return }
         CaptureHub.shared.applyConfig(toTunarConfig())
         CaptureHub.shared.applyInputPolicy(inputPolicy)
     }

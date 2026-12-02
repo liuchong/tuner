@@ -123,7 +123,7 @@ struct HaloDial: View {
                 let segments = 28
                 for i in 0..<segments {
                     let a0 = startA + (endA - startA) * (Double(i) / Double(segments))
-                    let a1 = startA + (endA - startA) * (Double(i) * 0.8 / Double(segments))
+                    let a1 = startA + (endA - startA) * ((Double(i) + 0.8) / Double(segments))
                     guard a1 > a0 else { continue }
                     var p = Path()
                     p.addArc(center: center, radius: radius, startAngle: a0, endAngle: a1, clockwise: false)

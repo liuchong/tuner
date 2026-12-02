@@ -20,16 +20,38 @@ struct InstrumentView: View {
                         onSelect: vm.selectInstrument
                     )
 
+                    controlRow
+
                     HStack {
-                        controlRow
-                        Button("设为目标 · 练音") {
+                        Spacer(minLength: 0)
+                        Button {
                             if vm.kind == .wind, let note = vm.scaleDiagramNote {
-                                practice.lockInstrument(midi: note.midi, instrumentId: vm.instrumentId, variantId: vm.variantId, fingeringId: note.id)
-                            } else if let item = vm.strings.first(where: { $0.index - 1 == vm.selectedStringIndex }) ?? vm.strings.first {
-                                practice.lockInstrument(midi: item.midi, instrumentId: vm.instrumentId, variantId: vm.tuningId, fingeringId: nil)
+                                practice.lockInstrument(
+                                    midi: note.midi,
+                                    instrumentId: vm.instrumentId,
+                                    variantId: vm.variantId,
+                                    fingeringId: note.id
+                                )
+                            } else if let item = vm.strings.first(where: { $0.index - 1 == vm.selectedStringIndex })
+                                ?? vm.strings.first(where: \.active)
+                                ?? vm.strings.first {
+                                practice.lockInstrument(
+                                    midi: item.midi,
+                                    instrumentId: vm.instrumentId,
+                                    variantId: vm.tuningId,
+                                    fingeringId: nil
+                                )
                             }
                             showingPractice = true
-                        }.font(.caption)
+                        } label: {
+                            Label("设为目标 · 练音", systemImage: "scope")
+                                .font(Lumen.caption)
+                                .foregroundStyle(palette.accent)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 5)
+                                .background(palette.accent.opacity(0.12), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
                     }
 
                     figureArea
@@ -162,7 +184,15 @@ struct InstrumentView: View {
     private var tuningMenu: some View {
         Menu {
             ForEach(vm.tunings, id: \.id) { tuning in
-                Button(tuning.displayName) { vm.selectTuning(tuning.id) }
+                Button {
+                    vm.selectTuning(tuning.id)
+                } label: {
+                    if tuning.id == vm.tuningId {
+                        Label(tuning.displayName, systemImage: "checkmark")
+                    } else {
+                        Text(tuning.displayName)
+                    }
+                }
             }
         } label: {
             RoundedControlLabel(title: vm.tuningName)

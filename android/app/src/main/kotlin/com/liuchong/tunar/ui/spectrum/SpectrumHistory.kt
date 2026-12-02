@@ -55,6 +55,7 @@ class SpectrumHistory(
     private var frameCount = 0
     private var traceSegment = 0
     private var needsTraceBreak = false
+    private var lastSamplePosition: ULong? = null
 
     private val _state = MutableStateFlow(SpectrumHistoryState())
     val state: StateFlow<SpectrumHistoryState> = _state.asStateFlow()
@@ -126,6 +127,14 @@ class SpectrumHistory(
 
     private fun acceptPitch(samplePosition: ULong, sampleRateHz: Double, trackingMidi: Float?) {
         val validRate = sampleRateHz.takeIf { it.isFinite() && it > 0.0 } ?: return
+        // 采集重启导致 samplePosition 回退时清空旧时间段轨迹，避免横轴错乱
+        val prevPos = lastSamplePosition
+        if (prevPos != null && samplePosition < prevPos) {
+            trace.clear()
+            traceSegment++
+            needsTraceBreak = false
+        }
+        lastSamplePosition = samplePosition
         if (trackingMidi == null || !trackingMidi.isFinite()) {
             needsTraceBreak = true
             return

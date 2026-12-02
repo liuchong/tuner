@@ -28,12 +28,14 @@ import com.liuchong.tunar.ui.instrument.WindTubeFigure
 import com.liuchong.tunar.ui.theme.LocalLumenColors
 import uniffi.tunar_core.*
 import java.util.Locale
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import com.liuchong.tunar.data.DataStoreSettingsRepository
-import com.liuchong.tunar.data.AppSettings
 
 private fun number(value: Double?, suffix: String = "", digits: Int = 1): String =
     value?.let { String.format(Locale.ROOT, "%.${digits}f%s", it, suffix) } ?: "—"
+
+private fun formatNote(text: String): String = text.replace("#", "♯")
 
 /** 三种任务共用一个Rust游标；屏幕仅做排版、导航与系统文件交互。 */
 @Composable
@@ -41,11 +43,11 @@ fun PracticeWorkspaceScreen(model: PracticeWorkspaceViewModel, onBack: () -> Uni
     val state by model.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val resolver = context.contentResolver
-    val settingsRepository = remember(context) { DataStoreSettingsRepository(context) }
-    val settings by settingsRepository.settings.collectAsStateWithLifecycle(initialValue = AppSettings())
+    val settingsRepository = remember(context) { DataStoreSettingsRepository(context.applicationContext) }
+    val loadedSettings by settingsRepository.settings.collectAsStateWithLifecycle(initialValue = null)
     val scope = rememberCoroutineScope()
     val inputStatus by CaptureHub.inputStatus.collectAsStateWithLifecycle()
-    LaunchedEffect(settings.inputPolicy) { CaptureHub.applyInputPolicy(settings.inputPolicy) }
+    val hasSelection = state.status.selectionStartId != null && state.status.selectionEndId != null
     var exportCsv by remember { mutableStateOf(false) }
     var exportSelected by remember { mutableStateOf(false) }
     val saveJson = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -70,7 +72,11 @@ fun PracticeWorkspaceScreen(model: PracticeWorkspaceViewModel, onBack: () -> Uni
                     DropdownMenuItem(text = { Text("打开测量 JSON") }, onClick = { fileMenu = false; open.launch(arrayOf("application/json", "application/octet-stream")) })
                     DropdownMenuItem(text = { Text("保存完整测量") }, onClick = { fileMenu = false; saveJson.launch("TUNAR-measurement.json") })
                     DropdownMenuItem(text = { Text("导出全部 CSV") }, onClick = { fileMenu = false; exportCsv = true; exportSelected = false; saveCsv.launch("TUNAR-measurement.csv") })
-                    DropdownMenuItem(text = { Text("导出选区 CSV") }, enabled = state.trace.size > 1, onClick = { fileMenu = false; exportCsv = true; exportSelected = true; saveCsv.launch("TUNAR-selection.csv") })
+                    DropdownMenuItem(
+                        text = { Text(if (hasSelection) "导出选区 CSV" else "导出选区 CSV（请先统计选区）") },
+                        enabled = hasSelection,
+                        onClick = { fileMenu = false; exportCsv = true; exportSelected = true; saveCsv.launch("TUNAR-selection.csv") },
+                    )
                     DropdownMenuItem(text = { Text("实时专业分析工具") }, onClick = { fileMenu = false; onAnalysis() })
                     DropdownMenuItem(text = { Text("清空本次测量") }, onClick = { fileMenu = false; clear = true })
                 }
@@ -95,7 +101,18 @@ fun PracticeWorkspaceScreen(model: PracticeWorkspaceViewModel, onBack: () -> Uni
             }
             PitchReadout(state, displayRange)
             TextButton(onClick={showInputControls=!showInputControls}) {Text(if(showInputControls) "收起输入设置" else "输入与响应设置") }
-            if(showInputControls) PracticeCard("输入设置") { CaptureInputControls(settings.inputPolicy, { policy -> scope.launch { settingsRepository.setInputPolicy(policy) } }, model::pause) }
+            if(showInputControls) loadedSettings?.let { currentSettings ->
+                PracticeCard("输入设置") {
+                    CaptureInputControls(
+                        currentSettings.inputPolicy,
+                        { policy ->
+                            CaptureHub.applyInputPolicy(policy)
+                            scope.launch { settingsRepository.setInputPolicy(policy) }
+                        },
+                        model::pause,
+                    )
+                }
+            }
             if (state.task == "练音") {
                 val trace = if (state.status.reviewId == null) state.liveTrace else state.trace
                 PracticeCard("音准轨迹 · cents / 秒") { TracePlot(trace, state.displayConfig.toleranceCents, state.point?.timeSeconds, false, displayRange) }
@@ -131,7 +148,7 @@ private fun SessionControls(state: PracticeUiState, model: PracticeWorkspaceView
         }
         Text("${if (state.status.reviewId == null) "实时" else "回看"} · ${state.status.count} 点 · ${PracticePresentation.time(state.point?.timeSeconds ?: 0.0)} · ${state.status.reason}", style = MaterialTheme.typography.labelSmall)
         if (state.trace.size > 1) Slider(value = if (index < 0) state.trace.lastIndex.toFloat() else index.toFloat(),
-            onValueChange = { state.trace.getOrNull(it.toInt())?.let { point -> model.review(point.id) } }, valueRange = 0f..state.trace.lastIndex.toFloat())
+            onValueChange = { state.trace.getOrNull(it.roundToInt())?.let { point -> model.review(point.id) } }, valueRange = 0f..state.trace.lastIndex.toFloat())
     }
 }
 
@@ -145,7 +162,7 @@ private fun TargetControls(state: PracticeUiState, model: PracticeWorkspaceViewM
             Box {
                 OutlinedButton(onClick = { expanded = true }) { Text(if (state.targetFrequency == null) "选择锁定目标" else "目标 ${number(state.targetFrequency, " Hz")}") }
                 DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                    tones.forEach { tone -> DropdownMenuItem(text = { Text("${tone.noteName} · ${number(tone.frequencyHz, " Hz")}") }, onClick = { model.lockReference(tone.stepFromA4); expanded = false }) }
+                    tones.forEach { tone -> DropdownMenuItem(text = { Text("${formatNote(tone.noteName)} · ${number(tone.frequencyHz, " Hz")}") }, onClick = { model.lockReference(tone.stepFromA4); expanded = false }) }
                 }
             }
             TextButton(onClick = model::unlock, enabled = state.targetFrequency != null) { Text("自动目标") }
@@ -165,7 +182,7 @@ private fun PitchReadout(state: PracticeUiState, range: Double) {
     val displayCents = presentation?.displayCents ?: cents
     val accent = MaterialTheme.colorScheme.primary
     PracticeCard(when(presentation?.source) { PresentationSource.HELD -> "上次测量 · ${presentation.heldAgeSeconds?.let { number(it, "秒前") } ?: "上次输入"}"; PresentationSource.REVIEW -> "历史读数 · 使用当时配置"; else -> "实时读数" }) {
-        Text(point?.targetName?.ifEmpty { "等待信号" } ?: "等待信号", style = if (state.task == "分析") MaterialTheme.typography.headlineMedium else MaterialTheme.typography.displayLarge)
+        Text(point?.targetName?.ifEmpty { "等待信号" }?.let(::formatNote) ?: "等待信号", style = if (state.task == "分析") MaterialTheme.typography.headlineMedium else MaterialTheme.typography.displayLarge)
         Text("${number(cents, " ¢", 2)} · ${number(point?.frame?.measuredFreqHz ?: point?.frame?.tuner?.freqHz, " Hz", 2)}", style = MaterialTheme.typography.headlineSmall)
         if (state.task != "分析") Canvas(Modifier.fillMaxWidth().height(44.dp).semantics { contentDescription = "真实偏差 ${number(cents)} 音分，表盘显示范围正负${range.toInt()}音分" }) {
             val y = size.height / 2
@@ -180,7 +197,7 @@ private fun PitchReadout(state: PracticeUiState, range: Double) {
             val summary=presentation.summary
             Text(if(summary==null) "短音，未形成摘要" else "停吹前摘要 · 中位 ${number(summary.medianCents,"¢")} · P10/P90 ${number(summary.lowCents)} / ${number(summary.highCents)}¢ · 有效 ${number(summary.validSeconds,"秒")}")
         }
-        presentation?.previousMeasurement?.let { Text("前一条件结果 · ${it.targetName} · ${number(it.frame.measuredFreqHz ?: it.frame.tuner?.freqHz," Hz")} · ${number(it.cents,"¢")}",style=MaterialTheme.typography.bodySmall) }
+        presentation?.previousMeasurement?.let { Text("前一条件结果 · ${formatNote(it.targetName)} · ${number(it.frame.measuredFreqHz ?: it.frame.tuner?.freqHz," Hz")} · ${number(it.cents,"¢")}",style=MaterialTheme.typography.bodySmall) }
         if (point?.referenceActive == true) Text("参考音影响区间 · 不计入演奏统计")
     }
 }
@@ -232,7 +249,10 @@ private fun AnalysisPanel(state: PracticeUiState, model: PracticeWorkspaceViewMo
         Text("当前分析窗口包络（−1…+1）")
         state.point?.frame?.let { Envelope(it.waveformMin, it.waveformMax) }
         state.snapshots.firstOrNull { it.id == state.status.baselineId }?.point?.frame?.let { Text("基准分析窗口包络（−1…+1）"); Envelope(it.waveformMin, it.waveformMax) }
-        state.point?.frame?.partials?.forEach { partial -> Text("${partial.noteName}  ${number(partial.freqHz, " Hz")}  ${number(partial.magnitudeDb.toDouble(), " dBFS")}", style = MaterialTheme.typography.bodySmall) }
+        state.point?.frame?.partials?.forEach { partial ->
+            val label = if (partial.harmonicIndex > 0u) "H${partial.harmonicIndex}" else formatNote(partial.noteName.ifBlank { "独立峰" })
+            Text("$label  ${number(partial.freqHz, " Hz")}  ${number(partial.magnitudeDb.toDouble(), " dBFS")}", style = MaterialTheme.typography.bodySmall)
+        }
     }
 }
 
@@ -289,8 +309,8 @@ private fun StatisticsPanel(state: PracticeUiState, model: PracticeWorkspaceView
     PracticeCard("选区统计 · 按有效时间加权") {
         if (state.trace.size < 2) Text("记录后选择起止点；有效时间不足1秒或5点时不评分。") else {
             val last = state.trace.lastIndex
-            val a = state.trace[(from * last).toInt().coerceIn(0, last)]
-            val b = state.trace[(to * last).toInt().coerceIn(0, last)]
+            val a = state.trace[(from * last).roundToInt().coerceIn(0, last)]
+            val b = state.trace[(to * last).roundToInt().coerceIn(0, last)]
             Text("${PracticePresentation.time(a.timeSeconds)} — ${PracticePresentation.time(b.timeSeconds)}")
             Slider(value = from, onValueChange = { from = it.coerceAtMost(to) }, onValueChangeFinished = { model.summarize(a.id, b.id) })
             Slider(value = to, onValueChange = { to = it.coerceAtLeast(from) }, onValueChangeFinished = { model.summarize(a.id, b.id) })

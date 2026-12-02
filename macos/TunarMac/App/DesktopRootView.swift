@@ -19,7 +19,7 @@ struct DesktopRootView: View {
         } detail: {
             Group {
                 switch selection {
-                case .tuner:
+                case .tuner, .analysis:
                     DesktopPracticeWorkspace(model: practice)
                 case .instruments:
                     DesktopInstrumentView(onPractice: { midi, instrument, variant, fingering in
@@ -27,8 +27,6 @@ struct DesktopRootView: View {
                         pendingTask = .practice
                         selection = .tuner
                     })
-                case .analysis:
-                    DesktopPracticeWorkspace(model: practice)
                 case .metronome:
                     DesktopMetronomeView()
                 case .tools:
@@ -37,8 +35,6 @@ struct DesktopRootView: View {
                     DesktopSettingsView()
                 }
             }
-            .id(selection)
-            .transition(.opacity)
             .animation(.easeInOut(duration: 0.15), value: selection)
         }
         .tint(MacTheme.accent)

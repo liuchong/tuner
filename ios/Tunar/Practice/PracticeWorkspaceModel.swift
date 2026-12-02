@@ -131,6 +131,7 @@ final class PracticeWorkspaceModel: ObservableObject {
     @Published var normalized = false
     @Published var wide = false
     @Published private(set) var referencePlaying = false
+    @Published private(set) var micAuthStatus: AVAuthorizationStatus = AVCaptureDevice.authorizationStatus(for: .audio)
     private let usesSharedCapture: Bool
     private let player: ReferenceTonePlaying
     private let worker: PracticeWorkspaceWorker
@@ -146,6 +147,11 @@ final class PracticeWorkspaceModel: ObservableObject {
         self.player = player
         worker = PracticeWorkspaceWorker(session: session)
         worker.onUpdate = { [weak self] update in self?.apply(update) }
+        if let concretePlayer = player as? ReferenceTonePlayer {
+            concretePlayer.onExternalStop = { [weak self] in
+                self?.referencePlaying = false
+            }
+        }
         let worker = worker
         (events ?? CaptureHub.shared.measurements.eraseToAnyPublisher())
             .sink { @Sendable [weak worker] packet in worker?.accept(packet) }.store(in: &cancellables)
@@ -179,14 +185,22 @@ final class PracticeWorkspaceModel: ObservableObject {
         if changed { stopReference() }
     }
 
+    func refreshMicAuthStatus() {
+        micAuthStatus = AVCaptureDevice.authorizationStatus(for: .audio)
+    }
+
     func requestCapture() {
         captureWanted = true
-        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        let authStatus = AVCaptureDevice.authorizationStatus(for: .audio)
+        micAuthStatus = authStatus
+        switch authStatus {
         case .authorized: acquireCapture()
         case .notDetermined:
             AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
                 Task { @MainActor in
-                    guard let self, self.captureWanted else { return }
+                    guard let self else { return }
+                    self.refreshMicAuthStatus()
+                    guard self.captureWanted else { return }
                     if granted { self.acquireCapture() } else { self.error = "请在系统设置中允许麦克风访问" }
                 }
             }

@@ -9,6 +9,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -23,7 +24,7 @@ private const val MAX_ANGLE = 26.0
 
 /**
  * 摆锤（design-system §6.5/§7）：倒三角摆杆绕顶部支点随拍相位往复摆动
- * （正弦插值，端点自然微顿）；播放时启动，停止时缓动归中。
+ * （每拍单程一次摆动，完整往复周期 = 两拍；调速保持连续相位，停止时缓动归中）。
  */
 @Composable
 fun Pendulum(
@@ -34,16 +35,22 @@ fun Pendulum(
 ) {
     val colors = LocalLumenColors.current
     var angle by remember { mutableFloatStateOf(0f) }
+    val currentBpm by rememberUpdatedState(bpm)
+    val currentBeatUnit by rememberUpdatedState(beatUnit)
 
-    LaunchedEffect(playing, bpm, beatUnit) {
+    LaunchedEffect(playing) {
         if (playing) {
-            val periodMs = 60000.0 / bpm * (4.0 / beatUnit)
-            var t0 = -1L
+            var lastNanos = -1L
+            var phase = 0.0
             while (true) {
                 withFrameNanos { now ->
-                    if (t0 < 0L) t0 = now
-                    val tMs = (now - t0) / 1_000_000.0
-                    angle = (MAX_ANGLE * sin(2.0 * Math.PI * tMs / periodMs)).toFloat()
+                    if (lastNanos >= 0L) {
+                        val dtMs = (now - lastNanos) / 1_000_000.0
+                        val fullCycleMs = 2.0 * (60000.0 / currentBpm) * (4.0 / currentBeatUnit)
+                        phase = (phase + 2.0 * Math.PI * dtMs / fullCycleMs) % (2.0 * Math.PI)
+                    }
+                    lastNanos = now
+                    angle = (MAX_ANGLE * sin(phase)).toFloat()
                 }
             }
         } else {

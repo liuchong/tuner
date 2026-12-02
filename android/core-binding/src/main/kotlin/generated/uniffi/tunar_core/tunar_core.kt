@@ -855,6 +855,8 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
 // For large crates we prevent `MethodTooLargeException` (see #2340)
 // N.B. the name of the extension is very misleading, since it is
 // rather `InterfaceTooLargeException`, caused by too many methods
@@ -883,6 +885,8 @@ fun uniffi_tunar_core_checksum_func_list_tool_tones(
 fun uniffi_tunar_core_checksum_func_list_tunings(
 ): Short
 fun uniffi_tunar_core_checksum_func_list_wind_variants(
+): Short
+fun uniffi_tunar_core_checksum_func_midi_to_freq(
 ): Short
 fun uniffi_tunar_core_checksum_func_solfege_for_midi(
 ): Short
@@ -1199,6 +1203,8 @@ fun uniffi_tunar_core_fn_func_list_tunings(`instrumentId`: RustBuffer.ByValue,un
 ): RustBuffer.ByValue
 fun uniffi_tunar_core_fn_func_list_wind_variants(`instrumentId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
+fun uniffi_tunar_core_fn_func_midi_to_freq(`midi`: Int,`a4Hz`: Double,uniffi_out_err: UniffiRustCallStatus,
+): Double
 fun uniffi_tunar_core_fn_func_solfege_for_midi(`system`: RustBuffer.ByValue,`key`: RustBuffer.ByValue,`midi`: Int,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 fun uniffi_tunar_core_fn_func_wind_fingering_chart(`variantId`: RustBuffer.ByValue,`tongyinDegree`: Byte,`scope`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
@@ -1348,6 +1354,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_tunar_core_checksum_func_list_wind_variants() != 56998.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_tunar_core_checksum_func_midi_to_freq() != 26088.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_tunar_core_checksum_func_solfege_for_midi() != 52856.toShort()) {
@@ -8274,6 +8283,18 @@ public object FfiConverterSequenceTypeTickAccent: FfiConverterRustBuffer<List<Ti
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_tunar_core_fn_func_list_wind_variants(
         FfiConverterString.lower(`instrumentId`),_status)
+}
+    )
+    }
+
+
+        /**
+         * 按当前 A4 校准基准换算 MIDI 音高频率（Hz）；A4 无效时安全回退 440Hz。
+         */ fun `midiToFreq`(`midi`: kotlin.Int, `a4Hz`: kotlin.Double): kotlin.Double {
+            return FfiConverterDouble.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_tunar_core_fn_func_midi_to_freq(
+        FfiConverterInt.lower(`midi`),FfiConverterDouble.lower(`a4Hz`),_status)
 }
     )
     }

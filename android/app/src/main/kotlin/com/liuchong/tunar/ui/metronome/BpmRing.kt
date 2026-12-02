@@ -43,9 +43,11 @@ fun BpmRing(bpm: Double, modifier: Modifier = Modifier, content: @Composable () 
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
-            val center = Offset(w / 2f, h * 0.92f)
-            val radius = minOf(w / 2f, h * 0.92f) * 0.9f
             val dp = 1.dp.toPx()
+            val pad = 11f * dp
+            // 240° 弧（150°–390°）圆心上方占 r、下方占 0.5r，总高 1.5r，完整收敛在画布内
+            val radius = minOf((w - pad * 2f) / 2f, (h - pad * 2f) / 1.5f).coerceAtLeast(1f)
+            val center = Offset(w / 2f, pad + radius)
 
             fun polar(angleDeg: Float, r: Float): Offset {
                 val rad = Math.toRadians(angleDeg.toDouble())

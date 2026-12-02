@@ -13,6 +13,7 @@ struct TickEvent {
 final class MetronomePlayer: ObservableObject, @unchecked Sendable {
     let ticks = PassthroughSubject<TickEvent, Never>()
 
+    private let stateLock = NSLock()
     private var engine: AVAudioEngine?
     private var player: AVAudioPlayerNode?
     private var renderEngine: MetronomeEngine?
@@ -24,14 +25,25 @@ final class MetronomePlayer: ObservableObject, @unchecked Sendable {
     private var isPlaying = false
 
     func start(engine renderEngine: MetronomeEngine) {
-        guard !isPlaying else { return }
+        stateLock.lock()
+        if isPlaying { stateLock.unlock(); return }
         isPlaying = true
-        ReferenceToneActivity.shared.setMetronome(self, active:true) { [weak self] in self?.stop() }
+        scheduledSamples = 0
+        playedSamples = 0
+        stateLock.unlock()
+
+        ReferenceToneActivity.shared.setMetronome(self, active: true) { [weak self] in self?.stop() }
         self.renderEngine = renderEngine
         #if os(iOS)
         do {
-            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
-            try AVAudioSession.sharedInstance().setActive(true)
+            let session = AVAudioSession.sharedInstance()
+            // 若麦克风采集正在运行，保持 .playAndRecord 避免打断调音/练音采集
+            if CaptureHub.shared.running {
+                try session.setCategory(.playAndRecord, mode: .measurement, options: [.defaultToSpeaker, .mixWithOthers])
+            } else {
+                try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+            }
+            try session.setActive(true)
         } catch { stop(); return }
         #endif
 
@@ -44,10 +56,6 @@ final class MetronomePlayer: ObservableObject, @unchecked Sendable {
         node.play()
         engine = av
         player = node
-        // 两个计数器必须一起归零：只清 scheduledSamples 会让重新播放时
-        // scheduledSamples - playedSamples 在 UInt64 上下溢，pump 直接停摆
-        scheduledSamples = 0
-        playedSamples = 0
 
         // 后台队列：每 ~10ms 补缓冲（保持 ≥3 个在途）
         let timer = DispatchSource.makeTimerSource(queue: .global(qos: .userInitiated))
@@ -57,17 +65,24 @@ final class MetronomePlayer: ObservableObject, @unchecked Sendable {
         self.timer = timer
     }
 
-    /// 已排队但尚未回放完的采样数（饱和减法）。
+    /// 已排队但尚未回放完的采样数（锁保护 + 饱和减法）。
     private func inFlightSamples() -> UInt64 {
-        scheduledSamples > playedSamples ? scheduledSamples - playedSamples : 0
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return scheduledSamples > playedSamples ? scheduledSamples - playedSamples : 0
     }
 
     private func pump() {
-        guard isPlaying, let node = player, let re = renderEngine else { return }
+        stateLock.lock()
+        let active = isPlaying
+        stateLock.unlock()
+        guard active, let node = player, let re = renderEngine else { return }
         let chunk: UInt32 = 1024
-        // 保持 ≥3 个缓冲在途。playedSamples 由回放完成回调在别的线程累加，
-        // 取差值一律走饱和减法，不让计数错位把 pump 卡死。
         while inFlightSamples() < UInt64(chunk) * 3 {
+            stateLock.lock()
+            let stillActive = isPlaying
+            stateLock.unlock()
+            guard stillActive else { return }
             let frame = re.render(frames: chunk)
             let buf = AVAudioPCMBuffer(
                 pcmFormat: AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1)!,
@@ -91,16 +106,23 @@ final class MetronomePlayer: ObservableObject, @unchecked Sendable {
                 )
             }
             let samplesThisBuffer = UInt64(chunk)
-            node.scheduleBuffer(buf) { [weak self] in
-                self?.playedSamples += samplesThisBuffer
-            }
+            stateLock.lock()
             scheduledSamples += samplesThisBuffer
+            stateLock.unlock()
+            node.scheduleBuffer(buf) { [weak self] in
+                guard let self else { return }
+                self.stateLock.lock()
+                self.playedSamples += samplesThisBuffer
+                self.stateLock.unlock()
+            }
         }
     }
 
     func stop() {
-        ReferenceToneActivity.shared.setMetronome(self, active:false) {}
+        ReferenceToneActivity.shared.setMetronome(self, active: false) {}
+        stateLock.lock()
         isPlaying = false
+        stateLock.unlock()
         timer?.cancel()
         timer = nil
         player?.stop()

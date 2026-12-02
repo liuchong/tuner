@@ -342,7 +342,11 @@ pub(crate) struct InputRuntime {
 }
 impl InputRuntime {
     pub(crate) fn new(sample_rate: f64, hop: u32, gate: f32) -> Self {
-        let p = InputPolicy::default();
+        let p = InputPolicy {
+            manual_open_dbfs: gate.clamp(-80., -12.),
+            ..InputPolicy::default()
+        };
+        let (open, close) = p.thresholds(None);
         Self {
             a4_hz: 440.,
             policy: p,
@@ -350,10 +354,10 @@ impl InputRuntime {
                 policy_version: 1,
                 gate_mode: p.gate_mode,
                 profile: p.profile,
-                manual_open_dbfs: gate.clamp(-80., -12.),
-                manual_hysteresis_db: 3.,
-                open_dbfs: -45.,
-                close_dbfs: -48.,
+                manual_open_dbfs: p.manual_open_dbfs,
+                manual_hysteresis_db: p.manual_hysteresis_db,
+                open_dbfs: open,
+                close_dbfs: close,
                 noise_floor_dbfs: None,
                 policy_revision: 1,
                 calibration_revision: 0,
@@ -705,6 +709,7 @@ impl InputRuntime {
         }
         let mut display = None;
         if let Some(p) = measured {
+            let fresh_onset = self.log_display.is_none();
             let jump = self
                 .last_accepted
                 .is_some_and(|old| (1200. * (p.freq_hz / old.freq_hz).log2()).abs() >= 80.);
@@ -732,7 +737,10 @@ impl InputRuntime {
             self.last_accepted = Some(p);
             self.last_valid_position = Some(c.sample_position);
             let midi = (69. + 12. * (f64::from(p.freq_hz) / self.a4_hz).log2()).round() as i32;
-            if let Some(stable) = self.display_midi {
+            if fresh_onset || jump {
+                self.display_midi = Some(midi);
+                self.name_candidate = None;
+            } else if let Some(stable) = self.display_midi {
                 let d = (1200.
                     * (f64::from(p.freq_hz)
                         / (self.a4_hz * 2_f64.powf(f64::from(stable - 69) / 12.)))
@@ -775,7 +783,7 @@ impl InputRuntime {
         }
         let state = if measured.is_some() {
             SignalState::Tracking
-        } else if self.last_accepted.is_some() {
+        } else if display.is_some() {
             SignalState::Holding
         } else if reason == InputReason::Acquiring {
             SignalState::Acquiring

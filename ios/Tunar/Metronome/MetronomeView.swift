@@ -6,6 +6,9 @@ struct BpmRing: View {
     var bpm: Double
     var onDrag: (Double) -> Void
 
+    @State private var lastTranslationY: CGFloat?
+    @State private var dragRemainder: CGFloat = 0
+
     private let bpmMin = 30.0
     private let bpmMax = 250.0
 
@@ -13,8 +16,10 @@ struct BpmRing: View {
         Canvas { ctx, size in
             let w = size.width
             let h = size.height
-            let center = CGPoint(x: w / 2, y: h * 0.92)
-            let radius = min(w / 2, h * 0.92) * 0.9
+            let pad: CGFloat = 12
+            // 240° 弧（150°→390°）顶部在 center.y - r，底端在 center.y + 0.5*r，总高 1.5*r。
+            let radius = max(1, min((w - pad * 2) / 2, (h - pad * 2) / 1.5))
+            let center = CGPoint(x: w / 2, y: pad + radius)
 
             func polar(_ angleDeg: Double, _ r: Double) -> CGPoint {
                 let rad = angleDeg * .pi / 180
@@ -56,10 +61,22 @@ struct BpmRing: View {
                 with: .color(palette.accent)
             )
         }
+        .contentShape(Rectangle())
         .gesture(
             DragGesture()
                 .onChanged { value in
-                    onDrag(-value.translation.height / 16)
+                    let deltaY = value.translation.height - (lastTranslationY ?? 0)
+                    lastTranslationY = value.translation.height
+                    dragRemainder += -deltaY / 10.0
+                    let steps = dragRemainder.rounded(.towardZero)
+                    if steps != 0 {
+                        dragRemainder -= steps
+                        onDrag(Double(steps))
+                    }
+                }
+                .onEnded { _ in
+                    lastTranslationY = nil
+                    dragRemainder = 0
                 }
         )
     }
@@ -72,29 +89,65 @@ struct Pendulum: View {
     var bpm: Double
     var beatUnit: Int
 
-    @State private var angle: Double = 0
-    @State private var startTime = ProcessInfo.processInfo.systemUptime
+    @State private var restingAngle: Double = 0
+    @State private var phaseAnchorTime = Date()
+    @State private var phaseAnchorRadians: Double = 0
+    @State private var anchorBeatSec: Double = 0.5
 
     private let maxAngle = 26.0
-    private var periodSec: Double { 60.0 / bpm * (4.0 / Double(beatUnit)) }
+    private var beatSec: Double {
+        max(0.05, 60.0 / max(bpm, 1.0) * (4.0 / Double(max(beatUnit, 1))))
+    }
+
+    private func phase(at date: Date) -> Double {
+        let elapsed = max(0, date.timeIntervalSince(phaseAnchorTime))
+        // 一个完整正弦周期含左右两个端点，对应 2 拍（每拍到达一侧端点）
+        return phaseAnchorRadians + .pi * elapsed / anchorBeatSec
+    }
 
     var body: some View {
         Group {
             if playing {
                 TimelineView(.animation) { timeline in
-                    let t = timeline.date.timeIntervalSince1970 - startTime
-                    canvasBody(angle: maxAngle * sin(2.0 * .pi * t / periodSec))
+                    canvasBody(angle: maxAngle * sin(phase(at: timeline.date)))
                 }
             } else {
-                canvasBody(angle: angle)
+                canvasBody(angle: restingAngle)
             }
         }
+        .onAppear {
+            anchorBeatSec = beatSec
+            phaseAnchorTime = Date()
+        }
         .onChange(of: playing) { _, newValue in
+            let now = Date()
             if newValue {
-                startTime = ProcessInfo.processInfo.systemUptime
+                anchorBeatSec = beatSec
+                phaseAnchorTime = now
+                phaseAnchorRadians = 0
+                restingAngle = 0
             } else {
-                withAnimation(.easeOut(duration: 0.3)) { angle = 0 }
+                restingAngle = maxAngle * sin(phase(at: now))
+                withAnimation(.easeOut(duration: 0.3)) {
+                    restingAngle = 0
+                }
             }
+        }
+        .onChange(of: bpm) { _, _ in
+            let now = Date()
+            if playing {
+                phaseAnchorRadians = phase(at: now)
+                phaseAnchorTime = now
+            }
+            anchorBeatSec = beatSec
+        }
+        .onChange(of: beatUnit) { _, _ in
+            let now = Date()
+            if playing {
+                phaseAnchorRadians = phase(at: now)
+                phaseAnchorTime = now
+            }
+            anchorBeatSec = beatSec
         }
     }
 

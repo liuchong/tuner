@@ -172,4 +172,32 @@ final class SpectrumHistoryTests: XCTestCase {
         XCTAssertEqual(history.pitchTrace[1].timeSeconds, 4)
         XCTAssertNotEqual(history.pitchTrace[0].segment, history.pitchTrace[1].segment)
     }
+
+    func testSamplePositionRegressionResetsStalePitchTrace() {
+        let history = SpectrumHistoryBuffer(
+            binCount: 2,
+            wideBinCount: 2,
+            waveformColumns: 2
+        )
+        func accept(_ position: UInt64, midi: Float?) {
+            history.acceptAnalysis(
+                spectrumDb: [-40, -30],
+                wideSpectrumDb: [-50, -20],
+                waveformMin: [-0.2, -0.1],
+                waveformMax: [0.2, 0.1],
+                samplePosition: position,
+                sampleRateHz: 1_000,
+                trackingMidi: midi
+            )
+        }
+
+        accept(10_000, midi: 69)
+        accept(11_000, midi: 70)
+        XCTAssertEqual(history.pitchTrace.count, 2)
+
+        accept(1_000, midi: 64)
+        XCTAssertEqual(history.pitchTrace.count, 1)
+        XCTAssertEqual(history.pitchTrace[0].timeSeconds, 1)
+        XCTAssertEqual(history.pitchTrace[0].midi, 64)
+    }
 }

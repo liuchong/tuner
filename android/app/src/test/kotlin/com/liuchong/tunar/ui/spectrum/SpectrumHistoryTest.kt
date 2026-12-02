@@ -199,4 +199,30 @@ class SpectrumHistoryTest {
         assertEquals(4.0, trace[1].timeSeconds, 1e-6)
         assertNotEquals(trace[0].segment, trace[1].segment)
     }
+
+    @Test
+    fun `采集重启导致采样位置回退时清空旧音高轨迹防止时间倒流`() {
+        val history = SpectrumHistory(binCount = 2, wideBinCount = 2, waveformColumns = 2)
+        fun accept(position: Long, midi: Float?) {
+            history.acceptAnalysis(
+                spectrumDb = listOf(-40f, -30f),
+                wideSpectrumDb = listOf(-50f, -20f),
+                waveformMin = listOf(-0.2f, -0.1f),
+                waveformMax = listOf(0.2f, 0.1f),
+                samplePosition = position.toULong(),
+                sampleRateHz = 1_000.0,
+                trackingMidi = midi,
+            )
+        }
+
+        accept(10_000, 69f)
+        accept(11_000, 70f)
+        assertEquals(2, history.state.value.pitchTrace.size)
+
+        accept(1_000, 64f)
+        val trace = history.state.value.pitchTrace
+        assertEquals(1, trace.size)
+        assertEquals(1.0, trace.single().timeSeconds, 1e-6)
+        assertEquals(64f, trace.single().midi, 1e-6f)
+    }
 }

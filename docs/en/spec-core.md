@@ -269,6 +269,7 @@ namespace tunar_core {
     FingeringScope scope
   );
   f64? cents_between(f64 freq_hz, f64 target_hz);
+  f64 midi_to_freq(i32 midi, f64 a4_hz);
   string solfege_for_midi(SolfegeSystem system, KeyMode key, i32 midi);
   sequence<ToolTone> list_tool_tones();
 }

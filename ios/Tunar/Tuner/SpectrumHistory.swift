@@ -29,6 +29,7 @@ final class SpectrumHistoryBuffer: ObservableObject {
     private var frameCount = 0
     private var traceSegment = 0
     private var needsTraceBreak = false
+    private var lastSamplePosition: UInt64?
 
     struct PitchTracePoint: Equatable {
         let timeSeconds: Double
@@ -120,6 +121,12 @@ final class SpectrumHistoryBuffer: ObservableObject {
         sampleRateHz: Double,
         trackingMidi: Float?
     ) {
+        if let previous = lastSamplePosition, samplePosition < previous {
+            pitchTrace.removeAll()
+            traceSegment += 1
+            needsTraceBreak = false
+        }
+        lastSamplePosition = samplePosition
         guard sampleRateHz.isFinite, sampleRateHz > 0,
               let trackingMidi, trackingMidi.isFinite else {
             needsTraceBreak = true

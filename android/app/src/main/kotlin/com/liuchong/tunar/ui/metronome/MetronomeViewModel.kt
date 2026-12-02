@@ -59,20 +59,25 @@ class MetronomeViewModel(
     val uiState: StateFlow<MetronomeUiState> = _uiState.asStateFlow()
 
     private var engine: MetronomeEngine? = null
+    private var playEpoch = 0L
 
     init {
         // 引擎常驻（tap tempo 在未播放时也要工作）
         engine = engineFactory.create(currentConfig()).also { e ->
             applySounds(e, _uiState.value.accentSound, _uiState.value.normalSound)
         }
-        // 闪拍事件：延时到呈现时刻再更新状态（与声音同步）
+        // 闪拍事件：按独立协程延时到呈现时刻，不阻塞后续拍点且停止后不误闪
         viewModelScope.launch {
             player.ticks.collect { ev: TickEvent? ->
                 if (ev != null) {
-                    val wait = ev.atMs - clock()
-                    if (wait > 0) delay(wait)
-                    _uiState.update {
-                        it.copy(currentBeat = ev.beatIndex, flashSeq = it.flashSeq + 1)
+                    val epoch = playEpoch
+                    viewModelScope.launch {
+                        val wait = ev.atMs - clock()
+                        if (wait > 0) delay(wait)
+                        if (!_uiState.value.playing || playEpoch != epoch) return@launch
+                        _uiState.update {
+                            it.copy(currentBeat = ev.beatIndex, flashSeq = it.flashSeq + 1)
+                        }
                     }
                 }
             }
@@ -189,6 +194,7 @@ class MetronomeViewModel(
 
     fun play() {
         if (_uiState.value.playing) return
+        playEpoch++
         MetronomeActivity.set(this, true) { viewModelScope.launch { pause() } }
         engine?.start(0)
         engine?.let { player.startLoop(it) }
@@ -198,6 +204,7 @@ class MetronomeViewModel(
     fun pause() {
         MetronomeActivity.set(this, false) {}
         if (!_uiState.value.playing) return
+        playEpoch++
         player.stopLoop()
         engine?.stop()
         _uiState.update { it.copy(playing = false, currentBeat = -1) }

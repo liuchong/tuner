@@ -205,18 +205,33 @@ final class InstrumentViewModel: ObservableObject {
 
     private var windVariants: [WindVariant] = []
     private var lastDetectedFrequency: Double?
+    private var currentA4Hz: Double
     private let events: AnyPublisher<AnalysisFrame, Never>
     private let defaults: UserDefaults
     private var acquired = false
     private var cancellables = Set<AnyCancellable>()
 
-    init(events: AnyPublisher<AnalysisFrame, Never>? = nil, defaults: UserDefaults = .standard) {
+    init(
+        events: AnyPublisher<AnalysisFrame, Never>? = nil,
+        a4Publisher: AnyPublisher<Double, Never>? = nil,
+        initialA4Hz: Double? = nil,
+        defaults: UserDefaults = .standard
+    ) {
         self.events = events ?? CaptureHub.shared.events.eraseToAnyPublisher()
         self.defaults = defaults
+        self.currentA4Hz = initialA4Hz ?? CaptureHub.shared.a4Subject.value
         headstockStyle = defaults.string(forKey: Self.headstockStyleKey)
             .flatMap(HeadstockStyle.init(rawValue:)) ?? .inline6
         instruments = CorePresets.instruments()
         if let first = instruments.first { selectInstrument(first.id) }
+        (a4Publisher ?? CaptureHub.shared.a4Subject.eraseToAnyPublisher())
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] a4 in
+                guard let self, a4 != self.currentA4Hz else { return }
+                self.currentA4Hz = a4
+                self.recalibrateA4(a4)
+            }
+            .store(in: &cancellables)
         self.events
             .receive(on: DispatchQueue.main)
             .sink { [weak self] frame in
@@ -276,7 +291,7 @@ final class InstrumentViewModel: ObservableObject {
                 index: Int(string.index),
                 noteName: string.noteName,
                 midi: string.midi,
-                freqHz: string.freqHz,
+                freqHz: CorePresets.midiToFreq(midi: string.midi, a4Hz: currentA4Hz),
                 solfege: string.solfege
             )
         }
@@ -352,6 +367,26 @@ final class InstrumentViewModel: ObservableObject {
     func stepDetailTongyin(_ steps: Int) {
         let next = (Int(detailTongyinDegree) + steps % 12 + 12) % 12
         selectDetailTongyin(UInt8(next))
+    }
+
+    /// 拖动唱名预览时向 Rust core 查询目标档位对应的完整调性标题（筒音作 X · Y 调）。
+    func previewKeyDisplay(scope: WindFingeringScope, steps: Int) -> String? {
+        guard supportsTongyin, steps != 0, !variantId.isEmpty else { return nil }
+        let targetDegree: UInt8
+        switch scope {
+        case .scale:
+            guard let index = naturalTongyinDegrees.firstIndex(of: tongyinDegree) else { return nil }
+            let next = (index + steps % naturalTongyinDegrees.count + naturalTongyinDegrees.count)
+                % naturalTongyinDegrees.count
+            targetDegree = naturalTongyinDegrees[next]
+        case .chromatic:
+            targetDegree = UInt8((Int(detailTongyinDegree) + steps % 12 + 12) % 12)
+        }
+        return CorePresets.windFingeringChart(
+            variantId: variantId,
+            tongyinDegree: targetDegree,
+            scope: scope == .scale ? .scale : .chromatic
+        )?.keyDisplay
     }
 
     /// 主表和详情分别记住用户点选的孔位；再点同一条取消点选，回到实时识别。
@@ -455,7 +490,7 @@ final class InstrumentViewModel: ObservableObject {
                 anchorHole: note.anchorHole,
                 noteName: note.noteName,
                 midi: note.midi,
-                freqHz: note.freqHz,
+                freqHz: CorePresets.midiToFreq(midi: note.midi, a4Hz: currentA4Hz),
                 solfege: note.solfege,
                 inScale: note.inScale,
                 overblown: note.overblown,
@@ -487,35 +522,80 @@ final class InstrumentViewModel: ObservableObject {
         chromaticPreviewNoteId = nil
     }
 
+    private func recalibrateA4(_ a4: Double) {
+        strings = strings.map { item in
+            StringItemUi(
+                index: item.index,
+                noteName: item.noteName,
+                midi: item.midi,
+                freqHz: CorePresets.midiToFreq(midi: item.midi, a4Hz: a4),
+                solfege: item.solfege,
+                active: item.active,
+                inTune: item.inTune
+            )
+        }
+        scaleNotes = scaleNotes.map { note in
+            ChartNoteUi(
+                id: note.id, label: note.label, holes: note.holes,
+                baseSemitones: note.baseSemitones, register: note.register,
+                fingeringKind: note.fingeringKind, anchorHole: note.anchorHole,
+                noteName: note.noteName, midi: note.midi,
+                freqHz: CorePresets.midiToFreq(midi: note.midi, a4Hz: a4),
+                solfege: note.solfege, inScale: note.inScale,
+                overblown: note.overblown, active: note.active
+            )
+        }
+        chromaticNotes = chromaticNotes.map { note in
+            ChartNoteUi(
+                id: note.id, label: note.label, holes: note.holes,
+                baseSemitones: note.baseSemitones, register: note.register,
+                fingeringKind: note.fingeringKind, anchorHole: note.anchorHole,
+                noteName: note.noteName, midi: note.midi,
+                freqHz: CorePresets.midiToFreq(midi: note.midi, a4Hz: a4),
+                solfege: note.solfege, inScale: note.inScale,
+                overblown: note.overblown, active: note.active
+            )
+        }
+        if let freq = lastDetectedFrequency {
+            switch kind {
+            case .string: updateStringTarget(frequency: freq)
+            case .wind: updateWindTarget(frequency: freq)
+            }
+        }
+    }
+
     private func onEvent(_ event: TunarEvent) {
         let frequency = event.freqHz
+        lastDetectedFrequency = frequency
         switch kind {
         case .string:
-            guard !strings.isEmpty else { return }
-            lastDetectedFrequency = nil
-            let cents = strings.map {
-                CorePresets.centsBetween(freq: frequency, target: $0.freqHz) ?? .infinity
-            }
-            let nearest = cents.enumerated().min {
-                abs($0.element) < abs($1.element)
-            }!.offset
-            let activeIndex: Int
-            switch mode {
-            case .auto: activeIndex = nearest
-            case .manual: activeIndex = min(manualIndex, cents.count - 1)
-            }
-            strings = strings.enumerated().map { index, item in
-                var item = item
-                item.active = index == activeIndex
-                item.inTune = abs(cents[index]) <= 5
-                return item
-            }
-            centsToTarget = Float(cents[activeIndex])
-            targetNoteName = strings[activeIndex].noteName
+            updateStringTarget(frequency: frequency)
         case .wind:
-            lastDetectedFrequency = frequency
             updateWindTarget(frequency: frequency)
         }
+    }
+
+    private func updateStringTarget(frequency: Double) {
+        guard !strings.isEmpty else { return }
+        let cents = strings.map {
+            CorePresets.centsBetween(freq: frequency, target: $0.freqHz) ?? .infinity
+        }
+        let nearest = cents.enumerated().min {
+            abs($0.element) < abs($1.element)
+        }!.offset
+        let activeIndex: Int
+        switch mode {
+        case .auto: activeIndex = nearest
+        case .manual: activeIndex = min(manualIndex, cents.count - 1)
+        }
+        strings = strings.enumerated().map { index, item in
+            var item = item
+            item.active = index == activeIndex
+            item.inTune = abs(cents[index]) <= 5
+            return item
+        }
+        centsToTarget = Float(cents[activeIndex])
+        targetNoteName = strings[activeIndex].noteName
     }
 
     private func updateWindTarget(frequency: Double) {

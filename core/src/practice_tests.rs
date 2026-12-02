@@ -513,3 +513,34 @@ fn input_recovery_clears_stale_interruption_text_without_resuming() {
     assert!(s.status().reason.contains("恢复"));
     assert_eq!(s.status().state, PracticeRecordingState::Paused);
 }
+
+#[test]
+fn long_hold_past_twelve_seconds_retains_stopped_summary_and_paused_monitoring_excluded() {
+    let s = session();
+    for ms in (0..=400).step_by(50) {
+        push(&s, ms, 12.);
+    }
+    // 停吹持续超过 12 秒，live 环形窗口已冲刷干净，但停吹摘要仍完整保留。
+    for sec in 1..=15 {
+        let mut quiet = frame(sec * 1000, 0.);
+        quiet.tuner = None;
+        quiet.measured_freq_hz = None;
+        quiet.signal_state = SignalState::Quiet;
+        s.observe(quiet, 1, 440., 12, false).unwrap();
+    }
+    let summary = s
+        .presentation()
+        .summary
+        .expect("停吹超过 12 秒仍应保留停吹前摘要");
+    assert!((summary.median_cents - 12.).abs() < 1e-6);
+
+    // 暂停期间即使长时间监听（>30 分钟），也不应消耗录制时长配额。
+    s.pause();
+    let mut late = frame(2_000_000, 0.);
+    late.signal_state = SignalState::Tracking;
+    s.observe(late, 1, 440., 12, false).unwrap();
+    s.start();
+    assert_eq!(s.status().state, PracticeRecordingState::Recording);
+    push(&s, 2_000_100, 5.);
+    assert_eq!(s.status().state, PracticeRecordingState::Recording);
+}

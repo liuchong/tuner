@@ -121,6 +121,7 @@ data class TunerUiState(
  */
 class TunerViewModel(
     private val stream: TunarEventStream,
+    private val useRawEvents: Boolean = false,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(TunerUiState())
@@ -130,7 +131,8 @@ class TunerViewModel(
 
     init {
         viewModelScope.launch {
-            stream.events.collect { frame ->
+            val source = if (useRawEvents) stream.rawEvents else stream.events
+            source.collect { frame ->
                 frame ?: return@collect
                 _uiState.update {
                     val confirmed = frame.signalState == SignalState.TRACKING

@@ -167,6 +167,9 @@ private class FakeCoreApi : TunarCoreApi {
     override fun centsBetween(freqHz: Double, targetHz: Double): Double? =
         if (freqHz > 0 && targetHz > 0) 1200.0 * log2(freqHz / targetHz) else null
 
+    override fun midiToFreq(midi: Int, a4Hz: Double): Double =
+        a4Hz * 2.0.pow((midi - 69) / 12.0)
+
     private fun variant(
         id: String,
         keyId: String,
@@ -643,5 +646,27 @@ class InstrumentViewModelTest {
                 .filter { it.register == WindRegister.LOW }
                 .map { it.baseSemitones },
         )
+    }
+
+    @Test
+    fun `A4校准变化同步刷新弦与管乐目标频率，详情页按十二音计算偏差`() {
+        val vm = makeVm()
+        val a2Before = vm.uiState.value.strings.first { it.midi == 45 }.freqHz
+        assertEquals(110.0, a2Before, 0.05)
+
+        stream.config.value = stream.config.value.copy(a4Hz = 442.0)
+        val a2After = vm.uiState.value.strings.first { it.midi == 45 }.freqHz
+        assertEquals(110.5, a2After, 0.05)
+
+        vm.selectInstrument("dongxiao")
+        val windA = vm.uiState.value.detailNotes.first { it.midi == 57 }
+        assertEquals(221.0, windA.freqHz, 0.05)
+
+        // 打开十二音详情后，吹奏非主表半音（midi 56）也应按 detailNotes 命中目标。
+        vm.setDetailOpen(true)
+        val chromaticOnly = vm.uiState.value.detailNotes.first { it.baseSemitones == 1 && it.register == WindRegister.LOW }
+        stream.emitEvent(event(chromaticOnly.freqHz))
+        assertEquals(chromaticOnly.noteName, vm.uiState.value.targetNoteName)
+        assertEquals(0f, vm.uiState.value.centsToTarget ?: 99f, 0.2f)
     }
 }

@@ -47,14 +47,44 @@ struct SpectrumBand: View {
                 )
             }
 
-            for (index, partial) in partials.enumerated()
-            where partial.freqHz >= fMin && partial.freqHz <= fMax {
+            let visiblePartials = partials
+                .filter { $0.freqHz >= fMin && $0.freqHz <= fMax }
+                .sorted { $0.freqHz < $1.freqHz }
+            var rowRight: [CGFloat] = [-.infinity, -.infinity]
+            let labelPadding: CGFloat = 4
+
+            for partial in visiblePartials {
                 let x = freqToX(partial.freqHz) * size.width
                 let isFundamental = partial.harmonicIndex == 1
                 let color = isFundamental
                     ? Lumen.tuneColor(of: cents ?? 0, palette)
                     : palette.inkSecondary
-                let labelY = CGFloat(index % 2) * 13 + 5
+                let label = Text(String(format: "%.1f Hz", partial.freqHz))
+                    .font(.system(size: 9, weight: isFundamental ? .semibold : .regular))
+                    .foregroundStyle(color)
+                let resolved = context.resolve(label)
+                let labelWidth = resolved.measure(in: size).width
+                let halfWidth = labelWidth / 2
+                let idealCenterX = min(max(x + 4, halfWidth + 2), max(halfWidth + 2, size.width - halfWidth - 2))
+                let idealLeft = idealCenterX - halfWidth
+
+                let chosenRow: Int?
+                if idealLeft >= rowRight[0] + labelPadding {
+                    chosenRow = 0
+                } else if idealLeft >= rowRight[1] + labelPadding {
+                    chosenRow = 1
+                } else {
+                    let fallbackRow = rowRight[0] <= rowRight[1] ? 0 : 1
+                    let shiftedLeft = rowRight[fallbackRow] + labelPadding
+                    if shiftedLeft + labelWidth <= size.width - 2 {
+                        chosenRow = fallbackRow
+                    } else {
+                        chosenRow = nil
+                    }
+                }
+
+                let rowForStem = chosenRow ?? 0
+                let labelY = CGFloat(rowForStem) * 13 + 5
 
                 var stem = Path()
                 stem.move(to: CGPoint(x: x, y: labelY + 10))
@@ -83,11 +113,12 @@ struct SpectrumBand: View {
                     context.fill(flag, with: .color(color))
                 }
 
-                let label = Text(String(format: "%.1f Hz", partial.freqHz))
-                    .font(.system(size: 9, weight: isFundamental ? .semibold : .regular))
-                    .foregroundStyle(color)
-                let alignedX = min(max(x + 4, 28), size.width - 28)
-                context.draw(label, at: CGPoint(x: alignedX, y: labelY), anchor: .top)
+                if let row = chosenRow {
+                    let finalLeft = max(idealLeft, rowRight[row] + labelPadding)
+                    let finalCenterX = min(finalLeft + halfWidth, max(halfWidth + 2, size.width - halfWidth - 2))
+                    rowRight[row] = finalCenterX + halfWidth
+                    context.draw(resolved, at: CGPoint(x: finalCenterX, y: CGFloat(row) * 13 + 5), anchor: .top)
+                }
             }
         }
         .accessibilityLabel("实时频谱，\(partials.count) 个捕捉峰值")

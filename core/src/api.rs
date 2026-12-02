@@ -640,7 +640,7 @@ pub fn wind_fingering_chart(
         key_display: if v.supports_tongyin() {
             format!("筒音作{tongyin_solfege} · {tonic_name}宫")
         } else {
-            format!("筒音为宫 · {tonic_name}宫")
+            format!("五声羽调 · {tonic_name}羽")
         },
         hole_count: v.hole_count(),
         back_hole_count: v.back_hole_count(),
@@ -672,13 +672,32 @@ fn make_wind_fingering(
     let fingering_kind = if variant
         .hole_system()
         .is_some_and(|system| system.id == "x8")
-        && pitch_semitones.rem_euclid(12) != 10
-        && !pattern.contains('H')
+        && fingering::is_xiao8_regular_pattern(pattern)
     {
-        // 八孔箫第 2、6 辅助孔常闭属于正规指法，不应因此误标为叉指。
+        // 八孔箫第 2、6 辅助孔常闭属于正规指法，不应因此误标为叉指；
+        // 真正的叉指（低/中音 10、22 半音与高音区 24–31 半音）仍由 fingering_kind 判为组合指法。
         FingeringKind::Sequential
     } else {
         fingering::fingering_kind(pattern)
+    };
+    let (solfege, in_scale) = if variant.supports_tongyin() {
+        (
+            panel_solfege(pc, tonic_pc),
+            fingering::in_gong_scale(pc, tonic_pc),
+        )
+    } else {
+        // 尺八为五声羽调（例如 D F G A C 对应 D 羽 / F 宫：6 1 2 3 5），所有基本音均为正声。
+        let mut sf_buf = [0u8; 16];
+        let sf = solfege::solfege_of(
+            SolfegeSystem::Numbered,
+            pc,
+            tonic_pc,
+            ModeKind::Yu,
+            &mut sf_buf,
+        )
+        .to_string();
+        let gong_pc = (tonic_pc + 3) % 12;
+        (sf, fingering::in_gong_scale(pc, gong_pc))
     };
     let mut name_buf = [0u8; 5];
     WindFingering {
@@ -695,8 +714,8 @@ fn make_wind_fingering(
             .to_string(),
         midi,
         freq_hz: note::midi_to_freq(midi as f64, note::A4_DEFAULT),
-        solfege: panel_solfege(pc, tonic_pc),
-        in_scale: fingering::in_gong_scale(pc, tonic_pc),
+        solfege,
+        in_scale,
         overblown: !matches!(register, WindRegister::Low),
     }
 }
@@ -744,6 +763,17 @@ pub fn cents_between(freq_hz: f64, target_hz: f64) -> Option<f64> {
         return None;
     }
     Some(1200.0 * (freq_hz / target_hz).log2())
+}
+
+/// 按当前 A4 校准基准换算 MIDI 音高频率（Hz）；A4 无效时安全回退 440Hz。
+#[uniffi::export]
+pub fn midi_to_freq(midi: i32, a4_hz: f64) -> f64 {
+    let base = if a4_hz.is_finite() && a4_hz > 0.0 {
+        a4_hz
+    } else {
+        note::A4_DEFAULT
+    };
+    note::midi_to_freq(midi as f64, base)
 }
 
 /// 任意 MIDI 音的唱名（按唱名体系与调式；乐器面板弦/孔唱名随用户配置重算用）。
@@ -896,11 +926,15 @@ impl TunarCore {
         let wide_spectrum_max_hz = self.spectrum.wide_max_hz() as f64;
         let (waveform_min, waveform_max) = waveform_envelope(pcm);
         self.sample_position = self.sample_position.saturating_add(self.frame_hop_samples);
-        let f0 = self
+        let measured_f0 = self
             .input_decision
             .as_ref()
-            .and_then(|d| d.measured.map(|p| f64::from(p.freq_hz)))
-            .or_else(|| tuner.as_ref().map(|t| t.freq_hz));
+            .and_then(|d| d.measured.map(|p| f64::from(p.freq_hz)));
+        let f0 = if self.input_decision.is_some() {
+            measured_f0
+        } else {
+            tuner.as_ref().map(|t| t.freq_hz)
+        };
         let mut raw_partials = [spectrum::PartialInfo {
             freq_hz: 0.0,
             magnitude_db: spectrum::DB_FLOOR,
@@ -918,7 +952,9 @@ impl TunarCore {
         // 幻影基频规则（spec §4a 补充）：泛音列中无 idx==1 的峰时，
         // idx ∈ 2..=6 的峰也计入音级（三和弦共同次谐波场景，如 C2→C/E/G 为 4/5/6 次）。
         let mut pcs = 0u16;
-        if let Some(ev) = &tuner {
+        if let Some(ev) = &tuner
+            && (self.input_decision.is_none() || measured_f0.is_some())
+        {
             pcs |= 1 << note::midi_to_pc(ev.midi);
         }
         let has_fundamental = raw_partials[..n].iter().any(|p| p.harmonic_index == 1);
@@ -1734,7 +1770,9 @@ mod tests {
         assert_eq!(chart.notes.len(), 11);
         assert_eq!(chart.tongyin_degree, 0);
         assert_eq!(chart.tonic_name, "D");
-        assert_eq!(chart.key_display, "筒音为宫 · D宫");
+        assert_eq!(chart.key_display, "五声羽调 · D羽");
+        assert_eq!(chart.notes[0].solfege, "6");
+        assert!(chart.notes.iter().all(|n| n.in_scale));
         assert_eq!(chart.hole_count, 5);
         assert_eq!(chart.back_hole_count, 1);
         let ro = &chart.notes[0];
@@ -2124,5 +2162,57 @@ mod tests {
         let frame = m.render(1024);
         assert_eq!(frame.ticks.len(), 0);
         assert!(frame.samples.iter().all(|&v| v == 0.0));
+    }
+
+    #[test]
+    fn midi_to_freq_follows_a4_calibration() {
+        assert!((midi_to_freq(69, 442.0) - 442.0).abs() < 1e-9);
+        assert!((midi_to_freq(57, 442.0) - 221.0).abs() < 1e-9);
+        assert!((midi_to_freq(69, 440.0) - 440.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn holding_frame_does_not_fabricate_partials_or_chord_from_held_pitch() {
+        let engine = TunarEngine::new(default_config());
+        let pcm = synth(&[(440.0, 0.7), (880.0, 0.3)], 2048);
+        let mut pos = 2048u64;
+        for _ in 0..4 {
+            let _ = engine
+                .analyze_input(
+                    pcm.clone(),
+                    InputFrameContext {
+                        sample_position: pos,
+                        capture_generation: 1,
+                        reference_active: false,
+                        metronome_active: false,
+                    },
+                )
+                .unwrap();
+            pos += 1024;
+        }
+        let silent = engine
+            .analyze_input(
+                vec![0.0; 2048],
+                InputFrameContext {
+                    sample_position: pos,
+                    capture_generation: 1,
+                    reference_active: false,
+                    metronome_active: false,
+                },
+            )
+            .unwrap();
+        assert!(silent.is_held);
+        assert!(silent.tuner.is_some());
+        assert!(silent.partials.is_empty());
+        assert!(silent.chord.is_none());
+    }
+
+    #[test]
+    fn eight_hole_xiao_high_register_cross_fingering_classified_and_labelled() {
+        let chart =
+            wind_fingering_chart("g_xiao_x8".to_string(), 7, FingeringScope::Chromatic).unwrap();
+        let high_25 = chart.notes.iter().find(|n| n.semitones == 25).unwrap();
+        assert_eq!(high_25.fingering_kind, FingeringKind::Combination);
+        assert!(high_25.label.contains("第五孔半开"));
     }
 }

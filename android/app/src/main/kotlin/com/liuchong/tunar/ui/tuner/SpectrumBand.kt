@@ -100,48 +100,66 @@ fun SpectrumBand(
 
         textPaint.textSize = 10.dp.toPx()
         textPaint.textAlign = Paint.Align.CENTER
-        partials.forEachIndexed { index, partial ->
-            if (partial.freqHz !in F_MIN..F_MAX) return@forEachIndexed
-            val x = (freqToX(partial.freqHz) * width).coerceIn(34.dp.toPx(), width - 34.dp.toPx())
+        val sortedPartials = partials
+            .filter { it.freqHz in F_MIN..F_MAX }
+            .sortedBy { it.freqHz }
+        val rowLastRight = floatArrayOf(Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY)
+        val rowYs = floatArrayOf(11.dp.toPx(), 25.dp.toPx())
+        val labelMargin = 4.dp.toPx()
+        sortedPartials.forEach { partial ->
+            val stemX = (freqToX(partial.freqHz) * width).coerceIn(2.dp.toPx(), width - 2.dp.toPx())
             val harmonic = partial.harmonicIndex.toInt()
             val isFundamental = harmonic == 1
             val color = if (isFundamental) h1Color else colors.inkSecondary
-            val labelY = if (index % 2 == 0) 11.dp.toPx() else 25.dp.toPx()
+            val prefix = when {
+                harmonic > 0 -> "H$harmonic"
+                partial.noteName.isNotBlank() -> partial.noteName.replace("#", "♯")
+                else -> "峰"
+            }
+            val label = "$prefix ${String.format(Locale.US, "%.1f", partial.freqHz)} Hz"
+            val halfW = textPaint.measureText(label) / 2f
+            val clampedX = stemX.coerceIn(halfW + 2.dp.toPx(), (width - halfW - 2.dp.toPx()).coerceAtLeast(halfW + 2.dp.toPx()))
+            // 优先选与该行已有标签不冲突的行，冲突时按右边界更小者避让
+            val row = when {
+                clampedX - halfW >= rowLastRight[0] + labelMargin -> 0
+                clampedX - halfW >= rowLastRight[1] + labelMargin -> 1
+                rowLastRight[0] <= rowLastRight[1] -> 0
+                else -> 1
+            }
+            val labelX = maxOf(clampedX, rowLastRight[row] + labelMargin + halfW)
+                .coerceAtMost((width - halfW - 2.dp.toPx()).coerceAtLeast(halfW + 2.dp.toPx()))
+            rowLastRight[row] = labelX + halfW
+            val labelY = rowYs[row]
             val flagTop = labelY + 3.dp.toPx()
             val flagBottom = height * 0.34f
 
             drawLine(
                 color = color,
-                start = Offset(x, flagTop),
-                end = Offset(x, flagBottom),
+                start = Offset(stemX, flagTop),
+                end = Offset(stemX, flagBottom),
                 strokeWidth = if (isFundamental) 2.5f * oneDp else 1.5f * oneDp,
             )
             if (harmonic == 0) {
                 drawCircle(
                     color = color,
                     radius = 4.dp.toPx(),
-                    center = Offset(x, flagBottom),
+                    center = Offset(stemX, flagBottom),
                     style = Stroke(width = 1.5f * oneDp),
                 )
             } else {
                 val triangle = Path().apply {
-                    moveTo(x, flagTop)
-                    lineTo(x + 6.dp.toPx(), flagTop + 4.dp.toPx())
-                    lineTo(x, flagTop + 8.dp.toPx())
+                    moveTo(stemX, flagTop)
+                    lineTo((stemX + 6.dp.toPx()).coerceAtMost(width), flagTop + 4.dp.toPx())
+                    lineTo(stemX, flagTop + 8.dp.toPx())
                     close()
                 }
                 drawPath(triangle, color)
             }
 
-            val prefix = when {
-                harmonic > 0 -> "H$harmonic"
-                partial.noteName.isNotBlank() -> partial.noteName.replace("#", "♯")
-                else -> "峰"
-            }
             textPaint.color = color.toArgb()
             drawContext.canvas.nativeCanvas.drawText(
-                "$prefix ${String.format(Locale.US, "%.1f", partial.freqHz)} Hz",
-                x,
+                label,
+                labelX,
                 labelY,
                 textPaint,
             )

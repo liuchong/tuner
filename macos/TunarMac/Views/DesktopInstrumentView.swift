@@ -8,38 +8,56 @@ struct DesktopInstrumentView: View {
 
     var body: some View {
         MacPageBackground {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    Text("乐器调音")
-                        .font(.largeTitle.bold())
-                    Text("定弦和指法来自共享 Rust 预设")
-                        .foregroundStyle(.secondary)
-                    Button("设为练习目标，打开练音") {
-                        if vm.kind == .wind, let note = vm.scaleDiagramNote {
-                            onPractice(note.midi, vm.instrumentId, vm.variantId, note.id)
-                        } else if let item = vm.strings.first(where: { $0.index - 1 == vm.selectedStringIndex }) ?? vm.strings.first {
-                            onPractice(item.midi, vm.instrumentId, vm.tuningId, nil)
+            GeometryReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        HStack(alignment: .firstTextBaseline) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("乐器调音")
+                                    .font(.largeTitle.bold())
+                                Text("定弦和指法来自共享 Rust 预设")
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button("设为练习目标，打开练音") {
+                                if vm.kind == .wind, let note = vm.scaleDiagramNote {
+                                    onPractice(note.midi, vm.instrumentId, vm.variantId, note.id)
+                                } else if let item = vm.strings.first(where: { $0.index - 1 == vm.selectedStringIndex })
+                                    ?? vm.strings.first(where: \.active)
+                                    ?? vm.strings.first {
+                                    onPractice(item.midi, vm.instrumentId, vm.tuningId, nil)
+                                }
+                            }.buttonStyle(.borderedProminent)
                         }
-                    }.buttonStyle(.borderedProminent)
-                    MicrophoneStatusBanner(access: access, onRetry: retryCapture)
-                    MacCard {
-                        VStack(alignment: .leading, spacing: 14) {
-                            MacInstrumentSwitcher(
-                                instruments: vm.instruments,
-                                selectedId: vm.instrumentId,
-                                onSelect: vm.selectInstrument
-                            )
-                            controls
+                        MicrophoneStatusBanner(access: access, onRetry: retryCapture)
+                        MacCard {
+                            VStack(alignment: .leading, spacing: 14) {
+                                MacInstrumentSwitcher(
+                                    instruments: vm.instruments,
+                                    selectedId: vm.instrumentId,
+                                    onSelect: vm.selectInstrument
+                                )
+                                controls
+                            }
+                        }
+                        if proxy.size.width >= 860 {
+                            HStack(alignment: .top, spacing: 16) {
+                                figure
+                                    .frame(maxWidth: .infinity)
+                                gauge
+                                    .frame(width: 340)
+                            }
+                        } else {
+                            VStack(spacing: 16) {
+                                figure
+                                    .frame(maxWidth: .infinity)
+                                gauge
+                                    .frame(maxWidth: .infinity)
+                            }
                         }
                     }
-                    HStack(alignment: .top, spacing: 16) {
-                        figure
-                            .frame(maxWidth: .infinity)
-                        gauge
-                            .frame(width: 340)
-                    }
+                    .padding(24)
                 }
-                .padding(24)
             }
         }
         .onAppear {
@@ -70,37 +88,39 @@ struct DesktopInstrumentView: View {
     @ViewBuilder
     private var controls: some View {
         if vm.kind == .string {
-            HStack(spacing: 16) {
-                Picker("定弦", selection: Binding(
-                    get: { vm.tuningId },
-                    set: { value in vm.selectTuning(value) }
-                )) {
-                    ForEach(vm.tunings, id: \.id) { Text($0.displayName).tag($0.id) }
+            let tuningPicker = Picker("定弦", selection: Binding(
+                get: { vm.tuningId },
+                set: { value in vm.selectTuning(value) }
+            )) {
+                ForEach(vm.tunings, id: \.id) { Text($0.displayName).tag($0.id) }
+            }
+            .frame(maxWidth: 260)
+
+            let modePicker = Picker("识别", selection: Binding(
+                get: { vm.mode },
+                set: { value in vm.selectMode(value) }
+            )) {
+                Text("自动").tag(SelectionMode.auto)
+                Text("手动").tag(SelectionMode.manual)
+            }
+            .pickerStyle(.segmented)
+            .frame(width: 160)
+
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 16) {
+                    tuningPicker
+                    headstockControl
+                    Spacer()
+                    modePicker
                 }
-                .frame(maxWidth: 280)
-                if case .headstock(let style) = vm.stringFigure {
-                    Picker("琴头", selection: Binding(
-                        get: { style },
-                        set: { vm.selectHeadstockStyle($0) }
-                    )) {
-                        ForEach(HeadstockStyle.allCases, id: \.self) {
-                            Text($0.displayName).tag($0)
-                        }
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 12) {
+                        tuningPicker
+                        Spacer()
+                        modePicker
                     }
-                    .pickerStyle(.segmented)
-                    .frame(width: 200)
-                    .help("Fender 式六联排 / Gibson 式三加三")
+                    headstockControl
                 }
-                Spacer()
-                Picker("识别", selection: Binding(
-                    get: { vm.mode },
-                    set: { value in vm.selectMode(value) }
-                )) {
-                    Text("自动").tag(SelectionMode.auto)
-                    Text("手动").tag(SelectionMode.manual)
-                }
-                .pickerStyle(.segmented)
-                .frame(width: 180)
             }
         } else {
             HStack(spacing: 16) {
@@ -123,6 +143,23 @@ struct DesktopInstrumentView: View {
                 }
                 Spacer()
             }
+        }
+    }
+
+    @ViewBuilder
+    private var headstockControl: some View {
+        if case .headstock(let style) = vm.stringFigure {
+            Picker("琴头", selection: Binding(
+                get: { style },
+                set: { vm.selectHeadstockStyle($0) }
+            )) {
+                ForEach(HeadstockStyle.allCases, id: \.self) {
+                    Text($0.displayName).tag($0)
+                }
+            }
+            .pickerStyle(.segmented)
+            .frame(width: 200)
+            .help("Fender 式六联排 / Gibson 式三加三")
         }
     }
 

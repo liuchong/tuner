@@ -8,84 +8,96 @@ struct MetronomeView: View {
     var body: some View {
         AuroraBackground(tuneCents: nil) {
             VStack(spacing: Lumen.Spacing.md) {
-                // BPM 环 + 垂直拨轮
-                BpmRing(bpm: vm.bpm) { delta in
-                    vm.adjustBpm(delta.rounded())
-                }
-                .frame(height: 220)
-                .overlay(alignment: .center) {
-                    VStack {
-                        Text("\(Int(vm.bpm))")
-                            .font(Lumen.displayBpm)
-                            .foregroundStyle(palette.accent)
-                        Text("BPM（上下拖动调节）")
-                            .font(Lumen.caption)
-                            .foregroundStyle(palette.inkSecondary)
-                    }
-                }
-
-                // 摆锤
-                Pendulum(playing: vm.playing, bpm: vm.bpm, beatUnit: vm.beatUnit)
-                    .frame(height: 96)
-
-                // 滑杆 + 步进 + tap
-                HStack {
-                    StepButton("-5") { vm.adjustBpm(-5) }
-                    StepButton("-1") { vm.adjustBpm(-1) }
-                    Slider(value: Binding(
-                        get: { vm.bpm },
-                        set: { vm.setBpm($0) }
-                    ), in: 30...250)
-                    StepButton("+1") { vm.adjustBpm(1) }
-                    StepButton("+5") { vm.adjustBpm(5) }
-                }
-                Button("TAP 测速") { vm.tap() }
-                    .font(Lumen.label)
-                    .foregroundStyle(palette.accent)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 8)
-                    .background(palette.bgSurface, in: Capsule())
-
-                // 拍号选择
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(MetronomeViewModel.commonTimeSignatures, id: \.0) { sig in
-                            let selected = vm.beatsPerBar == sig.0 && vm.beatUnit == sig.1
-                            Button { vm.setTimeSignature(beats: sig.0, unit: sig.1) } label: {
-                                Text("\(sig.0)/\(sig.1)")
-                                    .font(Lumen.label)
-                                    .foregroundStyle(selected ? palette.bgCanvas : palette.inkPrimary)
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 8)
-                                    .background(selected ? palette.accent : palette.bgSurface, in: Capsule())
+                ScrollView(showsIndicators: false) {
+                    VStack(spacing: Lumen.Spacing.md) {
+                        // BPM 环 + 垂直拨轮
+                        BpmRing(bpm: vm.bpm) { delta in
+                            vm.adjustBpm(delta.rounded())
+                        }
+                        .frame(height: 220)
+                        .overlay(alignment: .center) {
+                            VStack {
+                                Text("\(Int(vm.bpm))")
+                                    .font(Lumen.displayBpm)
+                                    .foregroundStyle(palette.accent)
+                                Text("BPM（上下拖动调节）")
+                                    .font(Lumen.caption)
+                                    .foregroundStyle(palette.inkSecondary)
                             }
+                        }
+
+                        // 摆锤
+                        Pendulum(playing: vm.playing, bpm: vm.bpm, beatUnit: vm.beatUnit)
+                            .frame(height: 96)
+
+                        // 滑杆 + 步进 + tap
+                        HStack(spacing: 6) {
+                            StepButton("-5") { vm.adjustBpm(-5) }
+                            StepButton("-1") { vm.adjustBpm(-1) }
+                            Slider(value: Binding(
+                                get: { vm.bpm },
+                                set: { vm.setBpm($0) }
+                            ), in: 30...250)
+                            StepButton("+1") { vm.adjustBpm(1) }
+                            StepButton("+5") { vm.adjustBpm(5) }
+                        }
+                        Button("TAP 测速") { vm.tap() }
+                            .font(Lumen.label)
+                            .foregroundStyle(palette.accent)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 8)
+                            .background(palette.bgSurface, in: Capsule())
+
+                        // 拍号选择
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 6) {
+                                ForEach(Array(MetronomeViewModel.commonTimeSignatures.enumerated()), id: \.offset) { _, sig in
+                                    let selected = vm.beatsPerBar == sig.0 && vm.beatUnit == sig.1
+                                    Button { vm.setTimeSignature(beats: sig.0, unit: sig.1) } label: {
+                                        Text("\(sig.0)/\(sig.1)")
+                                            .font(Lumen.label)
+                                            .foregroundStyle(selected ? palette.bgCanvas : palette.inkPrimary)
+                                            .padding(.horizontal, 12)
+                                            .padding(.vertical, 8)
+                                            .background(selected ? palette.accent : palette.bgSurface, in: Capsule())
+                                    }
+                                }
+                            }
+                        }
+
+                        // 重音圆点行（超过 6 拍自动分两行，避免 9/8、12/8 横向溢出）
+                        let beatRows: [Range<Int>] = vm.accents.count > 6
+                            ? {
+                                let split = (vm.accents.count + 1) / 2
+                                return [0..<split, split..<vm.accents.count]
+                            }()
+                            : [0..<vm.accents.count]
+                        VStack(spacing: 6) {
+                            ForEach(Array(beatRows.enumerated()), id: \.offset) { _, range in
+                                HStack(spacing: 6) {
+                                    ForEach(range, id: \.self) { i in
+                                        let isCurrent = vm.playing && vm.currentBeat == i
+                                        BeatDot(
+                                            accent: vm.accents[i],
+                                            current: isCurrent
+                                        ) { vm.cycleAccent(i) }
+                                    }
+                                }
+                            }
+                        }
+                        // 小节进度
+                        ProgressView(value: vm.playing && vm.currentBeat >= 0
+                            ? Double(vm.currentBeat + 1) / Double(vm.beatsPerBar)
+                            : 0)
+                            .tint(palette.accent)
+
+                        // 音色选择（重拍/弱拍）
+                        HStack(spacing: Lumen.Spacing.sm) {
+                            SoundPicker(label: "重拍音色", selection: $vm.accentSound)
+                            SoundPicker(label: "弱拍音色", selection: $vm.normalSound)
                         }
                     }
                 }
-
-                // 重音圆点行（重拍实心/普通半透/静音空心）
-                HStack(spacing: 12) {
-                    ForEach(vm.accents.indices, id: \.self) { i in
-                        let isCurrent = vm.playing && vm.currentBeat == i
-                        BeatDot(
-                            accent: vm.accents[i],
-                            current: isCurrent
-                        ) { vm.cycleAccent(i) }
-                    }
-                }
-                // 小节进度
-                ProgressView(value: vm.playing && vm.currentBeat >= 0
-                    ? Double(vm.currentBeat + 1) / Double(vm.beatsPerBar)
-                    : 0)
-                    .tint(palette.accent)
-
-                // 音色选择（重拍/弱拍）
-                HStack(spacing: Lumen.Spacing.sm) {
-                    SoundPicker(label: "重拍音色", selection: $vm.accentSound)
-                    SoundPicker(label: "弱拍音色", selection: $vm.normalSound)
-                }
-
-                Spacer()
 
                 // 播放/停止大按钮（全宽 72dp，播放中 tune/off 红）
                 Button {
@@ -127,7 +139,10 @@ struct BeatDot: View {
                 }
             }
             .frame(width: current ? 18 : 12, height: current ? 18 : 12)
+            .frame(width: 34, height: 34)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
     }
 }
 
@@ -146,8 +161,10 @@ struct StepButton: View {
         Button(action: action) {
             Text(text)
                 .font(Lumen.label)
+                .lineLimit(1)
+                .fixedSize()
                 .foregroundStyle(palette.accent)
-                .padding(.horizontal, 12)
+                .padding(.horizontal, 10)
                 .padding(.vertical, 8)
                 .background(palette.bgSurface, in: Capsule())
                 .overlay(Capsule().stroke(palette.lineSubtle, lineWidth: 1))
@@ -164,7 +181,15 @@ struct SoundPicker: View {
     var body: some View {
         Menu {
             ForEach(TickSoundKind.allCases, id: \.self) { kind in
-                Button(kind.label) { selection = kind }
+                Button {
+                    selection = kind
+                } label: {
+                    if kind == selection {
+                        Label(kind.label, systemImage: "checkmark")
+                    } else {
+                        Text(kind.label)
+                    }
+                }
             }
         } label: {
             VStack(alignment: .leading, spacing: 4) {

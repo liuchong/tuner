@@ -97,4 +97,27 @@ final class TuningForkViewModelTests: XCTestCase {
         XCTAssertEqual(vm.selectedStep, 0)
         XCTAssertEqual(player.stopCount, 1)
     }
+
+    func testRefreshIfScaleChangedIgnoresNonScaleConfigUpdates() {
+        let player = FakeReferenceTonePlayer()
+        let vm = TuningForkViewModel(
+            initialConfig: config(a4: 440, temperament: 12),
+            toneProvider: tones,
+            player: player
+        )
+
+        vm.toggle(vm.tones[1])
+        XCTAssertEqual(vm.playingStep, 0)
+
+        var sameScale = config(a4: 440, temperament: 12)
+        sameScale.noiseGateDbfs = -55
+        vm.refreshIfScaleChanged(sameScale)
+        XCTAssertEqual(vm.playingStep, 0)
+        XCTAssertEqual(player.stopCount, 0)
+
+        vm.refreshIfScaleChanged(config(a4: 442, temperament: 12))
+        XCTAssertNil(vm.playingStep)
+        XCTAssertEqual(vm.tones[1].frequencyHz, 442, accuracy: 1e-9)
+        XCTAssertEqual(player.stopCount, 1)
+    }
 }

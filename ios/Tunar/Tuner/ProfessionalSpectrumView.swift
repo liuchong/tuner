@@ -1,11 +1,21 @@
 import AVFoundation
 import SwiftUI
 
+private struct FrozenSpectrumSnapshot {
+    let reading: TunerReading?
+    let partials: [Partial]
+    let chord: String?
+    let inputLevelDbfs: Float
+    let wideMaxHz: Double
+    let sampleRateHz: Double
+}
+
 /// 独立专业频谱分析页：与主调音页共享采集，不创建第二路麦克风。
 struct ProfessionalSpectrumView: View {
     @Environment(\.lumen) private var palette
-    @StateObject private var vm = TunerViewModel()
+    @StateObject private var vm = TunerViewModel(useRawEvents: true)
     @StateObject private var history = SpectrumHistoryBuffer()
+    @State private var frozenSnapshot: FrozenSpectrumSnapshot?
     @State private var permissionDenied = false
 
     var body: some View {
@@ -35,7 +45,7 @@ struct ProfessionalSpectrumView: View {
                                     .fixedSize()
                             }
                             Button {
-                                history.isPaused.toggle()
+                                togglePause()
                             } label: {
                                 Text(history.isPaused ? "▶ 继续" : "Ⅱ 暂停")
                                     .font(Lumen.caption)
@@ -62,13 +72,13 @@ struct ProfessionalSpectrumView: View {
                         musicalPeak: history.peakSpectrum,
                         wideLive: history.currentWideSpectrum,
                         widePeak: history.peakWideSpectrum,
-                        wideMaxHz: vm.wideSpectrumMaxHz,
+                        wideMaxHz: displayedWideMaxHz,
                         waveformMin: history.waveformMin,
                         waveformMax: history.waveformMax,
                         pitchTrace: history.pitchTrace,
-                        sampleRateHz: vm.sampleRateHz,
-                        partials: vm.partials,
-                        inputLevelDbfs: vm.inputLevelDbfs,
+                        sampleRateHz: displayedSampleRateHz,
+                        partials: displayedPartials,
+                        inputLevelDbfs: displayedInputLevelDbfs,
                         isPaused: history.isPaused
                     )
 
@@ -117,7 +127,7 @@ struct ProfessionalSpectrumView: View {
                         .font(Lumen.label)
                         .foregroundStyle(palette.inkPrimary)
 
-                    ForEach(Array(vm.partials.enumerated()), id: \.offset) { _, partial in
+                    ForEach(Array(displayedPartials.enumerated()), id: \.offset) { _, partial in
                         SpectrumPeakRow(partial: partial)
                     }
                 }
@@ -129,7 +139,7 @@ struct ProfessionalSpectrumView: View {
         .onChange(of: vm.samplePosition) { _, _ in
             let trackingMidi: Float? =
                 vm.signalState == .tracking && !vm.isHeld
-                ? currentReading.map { Float($0.midi) }
+                ? currentReading.map { Float(Double($0.midi) + $0.centsOff / 100.0) }
                 : nil
             history.acceptAnalysis(
                 spectrumDb: vm.spectrumDb,
@@ -153,17 +163,58 @@ struct ProfessionalSpectrumView: View {
         }
     }
 
+    private func togglePause() {
+        if history.isPaused {
+            frozenSnapshot = nil
+            history.isPaused = false
+        } else {
+            frozenSnapshot = FrozenSpectrumSnapshot(
+                reading: currentReading,
+                partials: vm.partials,
+                chord: vm.chord,
+                inputLevelDbfs: vm.inputLevelDbfs,
+                wideMaxHz: vm.wideSpectrumMaxHz,
+                sampleRateHz: vm.sampleRateHz
+            )
+            history.isPaused = true
+        }
+    }
+
     private var currentReading: TunerReading? {
         guard case .active(let reading) = vm.signal else { return nil }
         return reading
     }
 
+    private var displayedReading: TunerReading? {
+        history.isPaused ? frozenSnapshot?.reading : currentReading
+    }
+
+    private var displayedPartials: [Partial] {
+        history.isPaused ? (frozenSnapshot?.partials ?? []) : vm.partials
+    }
+
+    private var displayedChord: String? {
+        history.isPaused ? frozenSnapshot?.chord : vm.chord
+    }
+
+    private var displayedInputLevelDbfs: Float {
+        history.isPaused ? (frozenSnapshot?.inputLevelDbfs ?? -80) : vm.inputLevelDbfs
+    }
+
+    private var displayedWideMaxHz: Double {
+        history.isPaused ? (frozenSnapshot?.wideMaxHz ?? vm.wideSpectrumMaxHz) : vm.wideSpectrumMaxHz
+    }
+
+    private var displayedSampleRateHz: Double {
+        history.isPaused ? (frozenSnapshot?.sampleRateHz ?? vm.sampleRateHz) : vm.sampleRateHz
+    }
+
     private var metrics: ProfessionalSpectrumMetrics {
         professionalSpectrumMetrics(
-            reading: currentReading,
-            inputLevelDbfs: vm.inputLevelDbfs,
-            partials: vm.partials,
-            chord: vm.chord
+            reading: displayedReading,
+            inputLevelDbfs: displayedInputLevelDbfs,
+            partials: displayedPartials,
+            chord: displayedChord
         )
     }
 
@@ -383,16 +434,18 @@ private struct SpectrumLineChart: View {
                             lineWidth: 2
                         )
                     }
-                    for partial in partials {
-                        guard partial.freqHz >= minHz, partial.freqHz <= maxHz else {
-                            continue
-                        }
+                    let visiblePartials = partials
+                        .filter { $0.freqHz >= minHz && $0.freqHz <= maxHz }
+                        .sorted { $0.freqHz < $1.freqHz }
+                    var lastLabelRight: CGFloat = -.infinity
+                    for partial in visiblePartials {
                         let x = frequencyFraction(
                             partial.freqHz,
                             minHz: minHz,
                             maxHz: maxHz
                         ) * size.width
                         let y = dbY(partial.magnitudeDb, height: size.height)
+                        let isFundamental = partial.harmonicIndex == 1
                         context.fill(
                             Path(
                                 ellipseIn: CGRect(
@@ -402,8 +455,26 @@ private struct SpectrumLineChart: View {
                                     height: 6
                                 )
                             ),
-                            with: .color(palette.inkPrimary)
+                            with: .color(isFundamental ? palette.accent : palette.inkPrimary)
                         )
+                        let tag = partial.harmonicIndex > 0
+                            ? "H\(partial.harmonicIndex)"
+                            : (partial.noteName.isEmpty
+                                ? String(format: "%.0f", partial.freqHz)
+                                : partial.noteName.replacingOccurrences(of: "#", with: "♯"))
+                        let labelText = Text(String(format: "%@ %.1f", tag, partial.freqHz))
+                            .font(.system(size: 9, weight: isFundamental ? .semibold : .regular))
+                            .foregroundStyle(isFundamental ? palette.accent : palette.inkSecondary)
+                        let resolved = context.resolve(labelText)
+                        let labelSize = resolved.measure(in: size)
+                        let halfW = labelSize.width / 2
+                        let centerX = min(max(x, halfW + 2), max(halfW + 2, size.width - halfW - 2))
+                        let left = centerX - halfW
+                        if left >= lastLabelRight + 4 {
+                            let labelY = max(labelSize.height / 2 + 2, y - 10)
+                            context.draw(resolved, at: CGPoint(x: centerX, y: labelY), anchor: .center)
+                            lastLabelRight = centerX + halfW
+                        }
                     }
                     if let cursorFraction {
                         let x = cursorFraction * size.width

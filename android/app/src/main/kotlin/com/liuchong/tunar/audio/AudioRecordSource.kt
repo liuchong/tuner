@@ -20,6 +20,8 @@ class AudioRecordSource(
 
     @Volatile
     private var running = false
+    @Volatile
+    private var activeRecord: AudioRecord? = null
     private var thread: Thread? = null
     @Volatile private var failureHandler: (() -> Unit)? = null
     override fun setFailureHandler(handler: () -> Unit) { failureHandler = handler }
@@ -42,6 +44,7 @@ class AudioRecordSource(
         )
         if (record.state != AudioRecord.STATE_INITIALIZED) { record.release(); error("AudioRecord 初始化失败") }
 
+        activeRecord = record
         running = true
         thread = Thread {
             Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
@@ -54,6 +57,7 @@ class AudioRecordSource(
                 record.startRecording()
                 while (running) {
                     val n = record.read(hop, 0, hopSize, AudioRecord.READ_BLOCKING)
+                    if (!running) break
                     if (n < 0) throw java.io.IOException("音频输入不可用：$n")
                     if (n == 0) continue
                     // 滑动窗口：左移 n 个采样，填入新 hop
@@ -67,10 +71,13 @@ class AudioRecordSource(
                     }
                 }
             } catch (error: Exception) {
-                Log.w("Tunar-Capture", "音频输入已停止", error)
-                failureHandler?.invoke()
+                if (running) {
+                    Log.w("Tunar-Capture", "音频输入已停止", error)
+                    failureHandler?.invoke()
+                }
             } finally {
                 running = false
+                if (activeRecord === record) activeRecord = null
                 runCatching { record.stop() }
                 record.release()
             }
@@ -82,6 +89,7 @@ class AudioRecordSource(
 
     override fun stop() {
         running = false
+        runCatching { activeRecord?.stop() }
         thread?.join(1000)
         thread = null
     }

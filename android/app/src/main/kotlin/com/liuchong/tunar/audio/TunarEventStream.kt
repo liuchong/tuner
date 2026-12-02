@@ -9,8 +9,11 @@ import uniffi.tunar_core.TunarConfig
  * acquire/release 引用计数启停采集（面板切换时最后一个释放者停止）。
  */
 interface TunarEventStream {
-    /** 最新分析帧（v4：音高事件 + 频谱 + 泛音 + 和弦；无信号时 tuner=null）。 */
+    /** 最新呈现分析帧（供主调音/乐器页，含断音保持呈现）。 */
     val events: StateFlow<AnalysisFrame?>
+
+    /** 原始实时分析帧（不受断音保持锁存，供专业频谱页实时刷新）。 */
+    val rawEvents: StateFlow<AnalysisFrame?> get() = events
 
     /** 采集是否运行中。 */
     val running: StateFlow<Boolean>

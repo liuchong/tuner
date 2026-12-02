@@ -127,4 +127,17 @@ class TuningForkViewModelTest {
         assertTrue(vm.uiState.value.tones.all { it.temperament == 19.toUByte() })
         assertNull(vm.uiState.value.selectedStep)
     }
+
+    @Test
+    fun `仅修改唱名或噪声门时不中断正在播放的音叉`() {
+        val stream = FakeStream()
+        val player = FakeReferenceTonePlayer()
+        val vm = TuningForkViewModel(stream, ::tones, player)
+        vm.toggle(vm.uiState.value.tones[1])
+        assertEquals(0, vm.uiState.value.playingStep)
+
+        stream.config.value = stream.config.value.copy(noiseGateDbfs = -52f)
+        assertEquals(0, vm.uiState.value.playingStep)
+        assertEquals(0, player.stopCount)
+    }
 }
