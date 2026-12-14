@@ -2205,6 +2205,133 @@ public func FfiConverterTypeCalibrationStatus_lower(_ value: CalibrationStatus) 
 
 
 /**
+ * 实时计算得到的用户权益状态快照。
+ */
+public struct EntitlementState {
+    /**
+     * 当前等级。
+     */
+    public var tier: EntitlementTier
+    /**
+     * 是否已买断永久 Pro。
+     */
+    public var lifetimeUnlocked: Bool
+    /**
+     * 试用过期时间戳（Unix epoch 秒）。
+     */
+    public var trialExpiresAtEpochSecs: UInt64?
+    /**
+     * 距试用到期的剩余秒数（仅 `Trial` 时 > 0）。
+     */
+    public var remainingTrialSeconds: UInt64
+    /**
+     * 是否允许展示商业广告（仅 `Free` 时为 true）。
+     */
+    public var adsEnabled: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * 当前等级。
+         */tier: EntitlementTier,
+        /**
+         * 是否已买断永久 Pro。
+         */lifetimeUnlocked: Bool,
+        /**
+         * 试用过期时间戳（Unix epoch 秒）。
+         */trialExpiresAtEpochSecs: UInt64?,
+        /**
+         * 距试用到期的剩余秒数（仅 `Trial` 时 > 0）。
+         */remainingTrialSeconds: UInt64,
+        /**
+         * 是否允许展示商业广告（仅 `Free` 时为 true）。
+         */adsEnabled: Bool) {
+        self.tier = tier
+        self.lifetimeUnlocked = lifetimeUnlocked
+        self.trialExpiresAtEpochSecs = trialExpiresAtEpochSecs
+        self.remainingTrialSeconds = remainingTrialSeconds
+        self.adsEnabled = adsEnabled
+    }
+}
+
+#if compiler(>=6)
+extension EntitlementState: Sendable {}
+#endif
+
+
+extension EntitlementState: Equatable, Hashable {
+    public static func ==(lhs: EntitlementState, rhs: EntitlementState) -> Bool {
+        if lhs.tier != rhs.tier {
+            return false
+        }
+        if lhs.lifetimeUnlocked != rhs.lifetimeUnlocked {
+            return false
+        }
+        if lhs.trialExpiresAtEpochSecs != rhs.trialExpiresAtEpochSecs {
+            return false
+        }
+        if lhs.remainingTrialSeconds != rhs.remainingTrialSeconds {
+            return false
+        }
+        if lhs.adsEnabled != rhs.adsEnabled {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(tier)
+        hasher.combine(lifetimeUnlocked)
+        hasher.combine(trialExpiresAtEpochSecs)
+        hasher.combine(remainingTrialSeconds)
+        hasher.combine(adsEnabled)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeEntitlementState: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> EntitlementState {
+        return
+            try EntitlementState(
+                tier: FfiConverterTypeEntitlementTier.read(from: &buf),
+                lifetimeUnlocked: FfiConverterBool.read(from: &buf),
+                trialExpiresAtEpochSecs: FfiConverterOptionUInt64.read(from: &buf),
+                remainingTrialSeconds: FfiConverterUInt64.read(from: &buf),
+                adsEnabled: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: EntitlementState, into buf: inout [UInt8]) {
+        FfiConverterTypeEntitlementTier.write(value.tier, into: &buf)
+        FfiConverterBool.write(value.lifetimeUnlocked, into: &buf)
+        FfiConverterOptionUInt64.write(value.trialExpiresAtEpochSecs, into: &buf)
+        FfiConverterUInt64.write(value.remainingTrialSeconds, into: &buf)
+        FfiConverterBool.write(value.adsEnabled, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEntitlementState_lift(_ buf: RustBuffer) throws -> EntitlementState {
+    return try FfiConverterTypeEntitlementState.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEntitlementState_lower(_ value: EntitlementState) -> RustBuffer {
+    return FfiConverterTypeEntitlementState.lower(value)
+}
+
+
+/**
  * 随同一个采样窗口发布的判定信息。
  */
 public struct InputDiagnostics {
@@ -2840,6 +2967,189 @@ public func FfiConverterTypeInstrument_lower(_ value: Instrument) -> RustBuffer 
 
 
 /**
+ * 一条音程比例参考项。
+ */
+public struct IntervalReference {
+    /**
+     * 稳定 id。
+     */
+    public var id: String
+    /**
+     * 中文音程名。
+     */
+    public var labelZh: String
+    /**
+     * 英文音程名。
+     */
+    public var labelEn: String
+    /**
+     * 比例字符串（如 `"3:2"`）。
+     */
+    public var ratioLabel: String
+    /**
+     * 分子。
+     */
+    public var numerator: UInt32
+    /**
+     * 分母。
+     */
+    public var denominator: UInt32
+    /**
+     * 实际目标频率（Hz）。
+     */
+    public var frequencyHz: Double
+    /**
+     * 最近 12-TET 音名。
+     */
+    public var nearestNoteName: String
+    /**
+     * 相对十二平均律的音分差（正为偏高、负为偏低）。
+     */
+    public var centsVs12tet: Double
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * 稳定 id。
+         */id: String,
+        /**
+         * 中文音程名。
+         */labelZh: String,
+        /**
+         * 英文音程名。
+         */labelEn: String,
+        /**
+         * 比例字符串（如 `"3:2"`）。
+         */ratioLabel: String,
+        /**
+         * 分子。
+         */numerator: UInt32,
+        /**
+         * 分母。
+         */denominator: UInt32,
+        /**
+         * 实际目标频率（Hz）。
+         */frequencyHz: Double,
+        /**
+         * 最近 12-TET 音名。
+         */nearestNoteName: String,
+        /**
+         * 相对十二平均律的音分差（正为偏高、负为偏低）。
+         */centsVs12tet: Double) {
+        self.id = id
+        self.labelZh = labelZh
+        self.labelEn = labelEn
+        self.ratioLabel = ratioLabel
+        self.numerator = numerator
+        self.denominator = denominator
+        self.frequencyHz = frequencyHz
+        self.nearestNoteName = nearestNoteName
+        self.centsVs12tet = centsVs12tet
+    }
+}
+
+#if compiler(>=6)
+extension IntervalReference: Sendable {}
+#endif
+
+
+extension IntervalReference: Equatable, Hashable {
+    public static func ==(lhs: IntervalReference, rhs: IntervalReference) -> Bool {
+        if lhs.id != rhs.id {
+            return false
+        }
+        if lhs.labelZh != rhs.labelZh {
+            return false
+        }
+        if lhs.labelEn != rhs.labelEn {
+            return false
+        }
+        if lhs.ratioLabel != rhs.ratioLabel {
+            return false
+        }
+        if lhs.numerator != rhs.numerator {
+            return false
+        }
+        if lhs.denominator != rhs.denominator {
+            return false
+        }
+        if lhs.frequencyHz != rhs.frequencyHz {
+            return false
+        }
+        if lhs.nearestNoteName != rhs.nearestNoteName {
+            return false
+        }
+        if lhs.centsVs12tet != rhs.centsVs12tet {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+        hasher.combine(labelZh)
+        hasher.combine(labelEn)
+        hasher.combine(ratioLabel)
+        hasher.combine(numerator)
+        hasher.combine(denominator)
+        hasher.combine(frequencyHz)
+        hasher.combine(nearestNoteName)
+        hasher.combine(centsVs12tet)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeIntervalReference: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> IntervalReference {
+        return
+            try IntervalReference(
+                id: FfiConverterString.read(from: &buf),
+                labelZh: FfiConverterString.read(from: &buf),
+                labelEn: FfiConverterString.read(from: &buf),
+                ratioLabel: FfiConverterString.read(from: &buf),
+                numerator: FfiConverterUInt32.read(from: &buf),
+                denominator: FfiConverterUInt32.read(from: &buf),
+                frequencyHz: FfiConverterDouble.read(from: &buf),
+                nearestNoteName: FfiConverterString.read(from: &buf),
+                centsVs12tet: FfiConverterDouble.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: IntervalReference, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.labelZh, into: &buf)
+        FfiConverterString.write(value.labelEn, into: &buf)
+        FfiConverterString.write(value.ratioLabel, into: &buf)
+        FfiConverterUInt32.write(value.numerator, into: &buf)
+        FfiConverterUInt32.write(value.denominator, into: &buf)
+        FfiConverterDouble.write(value.frequencyHz, into: &buf)
+        FfiConverterString.write(value.nearestNoteName, into: &buf)
+        FfiConverterDouble.write(value.centsVs12tet, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeIntervalReference_lift(_ buf: RustBuffer) throws -> IntervalReference {
+    return try FfiConverterTypeIntervalReference.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeIntervalReference_lower(_ value: IntervalReference) -> RustBuffer {
+    return FfiConverterTypeIntervalReference.lower(value)
+}
+
+
+/**
  * 调式（主音 + 调式类别）。
  */
 public struct KeyMode {
@@ -3133,6 +3443,175 @@ public func FfiConverterTypeMetronomeConfig_lift(_ buf: RustBuffer) throws -> Me
 #endif
 public func FfiConverterTypeMetronomeConfig_lower(_ value: MetronomeConfig) -> RustBuffer {
     return FfiConverterTypeMetronomeConfig.lower(value)
+}
+
+
+/**
+ * 一条可保存的节拍器预设。
+ */
+public struct MetronomePreset {
+    /**
+     * 稳定标识（非空且在列表内唯一）。
+     */
+    public var id: String
+    /**
+     * 显示名称（1–40 字符）。
+     */
+    public var name: String
+    /**
+     * 速度（30–250 BPM）。
+     */
+    public var bpm: Double
+    /**
+     * 每小节拍数（1–12）。
+     */
+    public var beatsPerBar: UInt8
+    /**
+     * 音符分母（2 | 4 | 8）。
+     */
+    public var beatUnit: UInt8
+    /**
+     * 各拍重音型（自动对齐 `beats_per_bar`）。
+     */
+    public var accents: [TickAccent]
+    /**
+     * 重拍音色 id。
+     */
+    public var accentSoundId: String
+    /**
+     * 弱拍音色 id。
+     */
+    public var normalSoundId: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * 稳定标识（非空且在列表内唯一）。
+         */id: String,
+        /**
+         * 显示名称（1–40 字符）。
+         */name: String,
+        /**
+         * 速度（30–250 BPM）。
+         */bpm: Double,
+        /**
+         * 每小节拍数（1–12）。
+         */beatsPerBar: UInt8,
+        /**
+         * 音符分母（2 | 4 | 8）。
+         */beatUnit: UInt8,
+        /**
+         * 各拍重音型（自动对齐 `beats_per_bar`）。
+         */accents: [TickAccent],
+        /**
+         * 重拍音色 id。
+         */accentSoundId: String,
+        /**
+         * 弱拍音色 id。
+         */normalSoundId: String) {
+        self.id = id
+        self.name = name
+        self.bpm = bpm
+        self.beatsPerBar = beatsPerBar
+        self.beatUnit = beatUnit
+        self.accents = accents
+        self.accentSoundId = accentSoundId
+        self.normalSoundId = normalSoundId
+    }
+}
+
+#if compiler(>=6)
+extension MetronomePreset: Sendable {}
+#endif
+
+
+extension MetronomePreset: Equatable, Hashable {
+    public static func ==(lhs: MetronomePreset, rhs: MetronomePreset) -> Bool {
+        if lhs.id != rhs.id {
+            return false
+        }
+        if lhs.name != rhs.name {
+            return false
+        }
+        if lhs.bpm != rhs.bpm {
+            return false
+        }
+        if lhs.beatsPerBar != rhs.beatsPerBar {
+            return false
+        }
+        if lhs.beatUnit != rhs.beatUnit {
+            return false
+        }
+        if lhs.accents != rhs.accents {
+            return false
+        }
+        if lhs.accentSoundId != rhs.accentSoundId {
+            return false
+        }
+        if lhs.normalSoundId != rhs.normalSoundId {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+        hasher.combine(name)
+        hasher.combine(bpm)
+        hasher.combine(beatsPerBar)
+        hasher.combine(beatUnit)
+        hasher.combine(accents)
+        hasher.combine(accentSoundId)
+        hasher.combine(normalSoundId)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMetronomePreset: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MetronomePreset {
+        return
+            try MetronomePreset(
+                id: FfiConverterString.read(from: &buf),
+                name: FfiConverterString.read(from: &buf),
+                bpm: FfiConverterDouble.read(from: &buf),
+                beatsPerBar: FfiConverterUInt8.read(from: &buf),
+                beatUnit: FfiConverterUInt8.read(from: &buf),
+                accents: FfiConverterSequenceTypeTickAccent.read(from: &buf),
+                accentSoundId: FfiConverterString.read(from: &buf),
+                normalSoundId: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: MetronomePreset, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterDouble.write(value.bpm, into: &buf)
+        FfiConverterUInt8.write(value.beatsPerBar, into: &buf)
+        FfiConverterUInt8.write(value.beatUnit, into: &buf)
+        FfiConverterSequenceTypeTickAccent.write(value.accents, into: &buf)
+        FfiConverterString.write(value.accentSoundId, into: &buf)
+        FfiConverterString.write(value.normalSoundId, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMetronomePreset_lift(_ buf: RustBuffer) throws -> MetronomePreset {
+    return try FfiConverterTypeMetronomePreset.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMetronomePreset_lower(_ value: MetronomePreset) -> RustBuffer {
+    return FfiConverterTypeMetronomePreset.lower(value)
 }
 
 
@@ -4814,6 +5293,189 @@ public func FfiConverterTypePracticeTracePoint_lower(_ value: PracticeTracePoint
 
 
 /**
+ * 单项 Pro 权益的中英双语说明目录项。
+ */
+public struct ProFeatureSpec {
+    /**
+     * 对应枚举。
+     */
+    public var feature: ProFeature
+    /**
+     * 稳定字符串标识。
+     */
+    public var id: String
+    /**
+     * 所属模块分类 id。
+     */
+    public var category: String
+    /**
+     * 中文标题。
+     */
+    public var titleZh: String
+    /**
+     * 英文标题。
+     */
+    public var titleEn: String
+    /**
+     * 免费版边界中文说明。
+     */
+    public var freeSummaryZh: String
+    /**
+     * 免费版边界英文说明。
+     */
+    public var freeSummaryEn: String
+    /**
+     * Pro 版权益中文说明。
+     */
+    public var proSummaryZh: String
+    /**
+     * Pro 版权益英文说明。
+     */
+    public var proSummaryEn: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * 对应枚举。
+         */feature: ProFeature,
+        /**
+         * 稳定字符串标识。
+         */id: String,
+        /**
+         * 所属模块分类 id。
+         */category: String,
+        /**
+         * 中文标题。
+         */titleZh: String,
+        /**
+         * 英文标题。
+         */titleEn: String,
+        /**
+         * 免费版边界中文说明。
+         */freeSummaryZh: String,
+        /**
+         * 免费版边界英文说明。
+         */freeSummaryEn: String,
+        /**
+         * Pro 版权益中文说明。
+         */proSummaryZh: String,
+        /**
+         * Pro 版权益英文说明。
+         */proSummaryEn: String) {
+        self.feature = feature
+        self.id = id
+        self.category = category
+        self.titleZh = titleZh
+        self.titleEn = titleEn
+        self.freeSummaryZh = freeSummaryZh
+        self.freeSummaryEn = freeSummaryEn
+        self.proSummaryZh = proSummaryZh
+        self.proSummaryEn = proSummaryEn
+    }
+}
+
+#if compiler(>=6)
+extension ProFeatureSpec: Sendable {}
+#endif
+
+
+extension ProFeatureSpec: Equatable, Hashable {
+    public static func ==(lhs: ProFeatureSpec, rhs: ProFeatureSpec) -> Bool {
+        if lhs.feature != rhs.feature {
+            return false
+        }
+        if lhs.id != rhs.id {
+            return false
+        }
+        if lhs.category != rhs.category {
+            return false
+        }
+        if lhs.titleZh != rhs.titleZh {
+            return false
+        }
+        if lhs.titleEn != rhs.titleEn {
+            return false
+        }
+        if lhs.freeSummaryZh != rhs.freeSummaryZh {
+            return false
+        }
+        if lhs.freeSummaryEn != rhs.freeSummaryEn {
+            return false
+        }
+        if lhs.proSummaryZh != rhs.proSummaryZh {
+            return false
+        }
+        if lhs.proSummaryEn != rhs.proSummaryEn {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(feature)
+        hasher.combine(id)
+        hasher.combine(category)
+        hasher.combine(titleZh)
+        hasher.combine(titleEn)
+        hasher.combine(freeSummaryZh)
+        hasher.combine(freeSummaryEn)
+        hasher.combine(proSummaryZh)
+        hasher.combine(proSummaryEn)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeProFeatureSpec: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ProFeatureSpec {
+        return
+            try ProFeatureSpec(
+                feature: FfiConverterTypeProFeature.read(from: &buf),
+                id: FfiConverterString.read(from: &buf),
+                category: FfiConverterString.read(from: &buf),
+                titleZh: FfiConverterString.read(from: &buf),
+                titleEn: FfiConverterString.read(from: &buf),
+                freeSummaryZh: FfiConverterString.read(from: &buf),
+                freeSummaryEn: FfiConverterString.read(from: &buf),
+                proSummaryZh: FfiConverterString.read(from: &buf),
+                proSummaryEn: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ProFeatureSpec, into buf: inout [UInt8]) {
+        FfiConverterTypeProFeature.write(value.feature, into: &buf)
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.category, into: &buf)
+        FfiConverterString.write(value.titleZh, into: &buf)
+        FfiConverterString.write(value.titleEn, into: &buf)
+        FfiConverterString.write(value.freeSummaryZh, into: &buf)
+        FfiConverterString.write(value.freeSummaryEn, into: &buf)
+        FfiConverterString.write(value.proSummaryZh, into: &buf)
+        FfiConverterString.write(value.proSummaryEn, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeProFeatureSpec_lift(_ buf: RustBuffer) throws -> ProFeatureSpec {
+    return try FfiConverterTypeProFeatureSpec.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeProFeatureSpec_lower(_ value: ProFeatureSpec) -> RustBuffer {
+    return FfiConverterTypeProFeatureSpec.lower(value)
+}
+
+
+/**
  * 当前平均律中的一个可播放固定音高。
  */
 public struct ReferenceTone {
@@ -4937,6 +5599,119 @@ public func FfiConverterTypeReferenceTone_lift(_ buf: RustBuffer) throws -> Refe
 #endif
 public func FfiConverterTypeReferenceTone_lower(_ value: ReferenceTone) -> RustBuffer {
     return FfiConverterTypeReferenceTone.lower(value)
+}
+
+
+/**
+ * 计算后的参考音抗混叠谐波增益配置。
+ */
+public struct ReferenceToneProfile {
+    /**
+     * 目标基频（Hz）。
+     */
+    public var frequencyHz: Double
+    /**
+     * 音色类别。
+     */
+    public var timbre: ReferenceTimbre
+    /**
+     * 钳制后的用户音量（0.05..=1.0）。
+     */
+    public var volume: Float
+    /**
+     * 归一化并过滤混叠后的各次谐波增益（索引 0 为基频）。
+     */
+    public var harmonicGains: [Float]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * 目标基频（Hz）。
+         */frequencyHz: Double,
+        /**
+         * 音色类别。
+         */timbre: ReferenceTimbre,
+        /**
+         * 钳制后的用户音量（0.05..=1.0）。
+         */volume: Float,
+        /**
+         * 归一化并过滤混叠后的各次谐波增益（索引 0 为基频）。
+         */harmonicGains: [Float]) {
+        self.frequencyHz = frequencyHz
+        self.timbre = timbre
+        self.volume = volume
+        self.harmonicGains = harmonicGains
+    }
+}
+
+#if compiler(>=6)
+extension ReferenceToneProfile: Sendable {}
+#endif
+
+
+extension ReferenceToneProfile: Equatable, Hashable {
+    public static func ==(lhs: ReferenceToneProfile, rhs: ReferenceToneProfile) -> Bool {
+        if lhs.frequencyHz != rhs.frequencyHz {
+            return false
+        }
+        if lhs.timbre != rhs.timbre {
+            return false
+        }
+        if lhs.volume != rhs.volume {
+            return false
+        }
+        if lhs.harmonicGains != rhs.harmonicGains {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(frequencyHz)
+        hasher.combine(timbre)
+        hasher.combine(volume)
+        hasher.combine(harmonicGains)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeReferenceToneProfile: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ReferenceToneProfile {
+        return
+            try ReferenceToneProfile(
+                frequencyHz: FfiConverterDouble.read(from: &buf),
+                timbre: FfiConverterTypeReferenceTimbre.read(from: &buf),
+                volume: FfiConverterFloat.read(from: &buf),
+                harmonicGains: FfiConverterSequenceFloat.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ReferenceToneProfile, into buf: inout [UInt8]) {
+        FfiConverterDouble.write(value.frequencyHz, into: &buf)
+        FfiConverterTypeReferenceTimbre.write(value.timbre, into: &buf)
+        FfiConverterFloat.write(value.volume, into: &buf)
+        FfiConverterSequenceFloat.write(value.harmonicGains, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReferenceToneProfile_lift(_ buf: RustBuffer) throws -> ReferenceToneProfile {
+    return try FfiConverterTypeReferenceToneProfile.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReferenceToneProfile_lower(_ value: ReferenceToneProfile) -> RustBuffer {
+    return FfiConverterTypeReferenceToneProfile.lower(value)
 }
 
 
@@ -5552,15 +6327,15 @@ public func FfiConverterTypeTongyinOption_lower(_ value: TongyinOption) -> RustB
  */
 public struct ToolTone {
     /**
-     * 稳定 id，如 "anti_motion_sickness"。
+     * 稳定 id，如 "acoustic_100hz"。
      */
     public var id: String
     /**
-     * 显示名，如 "防晕车"。
+     * 显示名，如 "100Hz 低频纯音"。
      */
     public var displayName: String
     /**
-     * 一行说明，如 "100Hz 纯正弦波"。
+     * 一行说明，如 "100Hz 固定纯正弦声学测试音"。
      */
     public var summary: String
     /**
@@ -5572,13 +6347,13 @@ public struct ToolTone {
     // declare one manually.
     public init(
         /**
-         * 稳定 id，如 "anti_motion_sickness"。
+         * 稳定 id，如 "acoustic_100hz"。
          */id: String,
         /**
-         * 显示名，如 "防晕车"。
+         * 显示名，如 "100Hz 低频纯音"。
          */displayName: String,
         /**
-         * 一行说明，如 "100Hz 纯正弦波"。
+         * 一行说明，如 "100Hz 固定纯正弦声学测试音"。
          */summary: String,
         /**
          * 正弦波频率（Hz）。
@@ -6897,6 +7672,95 @@ extension CalibrationState: Equatable, Hashable {}
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 /**
+ * 当前用户的商业化权益等级。
+ */
+
+public enum EntitlementTier {
+
+    /**
+     * 免费版（含克制广告，核心调音/基础乐器/基础节拍器可用）。
+     */
+    case free
+    /**
+     * 24 小时激励广告解锁的完整 Pro 试用期。
+     */
+    case trial
+    /**
+     * 一次性买断永久 Pro。
+     */
+    case lifetimePro
+}
+
+
+#if compiler(>=6)
+extension EntitlementTier: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeEntitlementTier: FfiConverterRustBuffer {
+    typealias SwiftType = EntitlementTier
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> EntitlementTier {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        case 1: return .free
+
+        case 2: return .trial
+
+        case 3: return .lifetimePro
+
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: EntitlementTier, into buf: inout [UInt8]) {
+        switch value {
+
+
+        case .free:
+            writeInt(&buf, Int32(1))
+
+
+        case .trial:
+            writeInt(&buf, Int32(2))
+
+
+        case .lifetimePro:
+            writeInt(&buf, Int32(3))
+
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEntitlementTier_lift(_ buf: RustBuffer) throws -> EntitlementTier {
+    return try FfiConverterTypeEntitlementTier.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEntitlementTier_lower(_ value: EntitlementTier) -> RustBuffer {
+    return FfiConverterTypeEntitlementTier.lower(value)
+}
+
+
+extension EntitlementTier: Equatable, Hashable {}
+
+
+
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
  * 指法在洞箫大图旁的展示分组。
  */
 
@@ -7754,6 +8618,85 @@ extension InstrumentKind: Equatable, Hashable {}
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 /**
+ * 音程比例体系。
+ */
+
+public enum IntervalRatioSet {
+
+    /**
+     * 纯律（Just Intonation）。
+     */
+    case justIntonation
+    /**
+     * 三分损益五声音阶。
+     */
+    case pythagoreanPentatonic
+}
+
+
+#if compiler(>=6)
+extension IntervalRatioSet: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeIntervalRatioSet: FfiConverterRustBuffer {
+    typealias SwiftType = IntervalRatioSet
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> IntervalRatioSet {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        case 1: return .justIntonation
+
+        case 2: return .pythagoreanPentatonic
+
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: IntervalRatioSet, into buf: inout [UInt8]) {
+        switch value {
+
+
+        case .justIntonation:
+            writeInt(&buf, Int32(1))
+
+
+        case .pythagoreanPentatonic:
+            writeInt(&buf, Int32(2))
+
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeIntervalRatioSet_lift(_ buf: RustBuffer) throws -> IntervalRatioSet {
+    return try FfiConverterTypeIntervalRatioSet.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeIntervalRatioSet_lower(_ value: IntervalRatioSet) -> RustBuffer {
+    return FfiConverterTypeIntervalRatioSet.lower(value)
+}
+
+
+extension IntervalRatioSet: Equatable, Hashable {}
+
+
+
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
  * 测量来源，不把旧平滑频率伪装成原始测量。
  */
 
@@ -7826,6 +8769,147 @@ public func FfiConverterTypeMeasurementBasis_lower(_ value: MeasurementBasis) ->
 extension MeasurementBasis: Equatable, Hashable {}
 
 
+
+
+
+
+
+/**
+ * 节拍器预设校验或编解码错误。
+ */
+public enum MetronomePresetError: Swift.Error {
+
+
+
+    /**
+     * 名称为空或仅空白。
+     */
+    case EmptyName
+    /**
+     * 名称超过上限。
+     */
+    case NameTooLong
+    /**
+     * BPM 超出 30–250 或非有限数值。
+     */
+    case InvalidBpm
+    /**
+     * 每小节拍数不在 1–12。
+     */
+    case InvalidBeatsPerBar
+    /**
+     * 拍分母不是 2/4/8。
+     */
+    case InvalidBeatUnit
+    /**
+     * 预设条目超过 32 条上限。
+     */
+    case TooManyPresets
+    /**
+     * 存在空 id 或重复 id。
+     */
+    case DuplicateId
+    /**
+     * JSON 解析失败或结构无效。
+     */
+    case InvalidJson
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMetronomePresetError: FfiConverterRustBuffer {
+    typealias SwiftType = MetronomePresetError
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MetronomePresetError {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+
+
+
+        case 1: return .EmptyName
+        case 2: return .NameTooLong
+        case 3: return .InvalidBpm
+        case 4: return .InvalidBeatsPerBar
+        case 5: return .InvalidBeatUnit
+        case 6: return .TooManyPresets
+        case 7: return .DuplicateId
+        case 8: return .InvalidJson
+
+         default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: MetronomePresetError, into buf: inout [UInt8]) {
+        switch value {
+
+
+
+
+
+        case .EmptyName:
+            writeInt(&buf, Int32(1))
+
+
+        case .NameTooLong:
+            writeInt(&buf, Int32(2))
+
+
+        case .InvalidBpm:
+            writeInt(&buf, Int32(3))
+
+
+        case .InvalidBeatsPerBar:
+            writeInt(&buf, Int32(4))
+
+
+        case .InvalidBeatUnit:
+            writeInt(&buf, Int32(5))
+
+
+        case .TooManyPresets:
+            writeInt(&buf, Int32(6))
+
+
+        case .DuplicateId:
+            writeInt(&buf, Int32(7))
+
+
+        case .InvalidJson:
+            writeInt(&buf, Int32(8))
+
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMetronomePresetError_lift(_ buf: RustBuffer) throws -> MetronomePresetError {
+    return try FfiConverterTypeMetronomePresetError.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMetronomePresetError_lower(_ value: MetronomePresetError) -> RustBuffer {
+    return FfiConverterTypeMetronomePresetError.lower(value)
+}
+
+
+extension MetronomePresetError: Equatable, Hashable {}
+
+
+
+
+extension MetronomePresetError: Foundation.LocalizedError {
+    public var errorDescription: String? {
+        String(reflecting: self)
+    }
+}
 
 
 
@@ -8264,6 +9348,244 @@ public func FfiConverterTypePresentationSource_lower(_ value: PresentationSource
 
 
 extension PresentationSource: Equatable, Hashable {}
+
+
+
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
+ * 受 Pro 门控的功能模块。
+ */
+
+public enum ProFeature {
+
+    /**
+     * 19 / 24 / 31 平均律与律制偏差读数。
+     */
+    case microtonalTemperament
+    /**
+     * 宫商角徵羽传统五声唱名体系。
+     */
+    case chineseSolfege
+    /**
+     * 高级环境输入档位、响应模式、断音保持与环境校准。
+     */
+    case advancedInputPolicy
+    /**
+     * 弦乐器进阶变体定弦（Drop D/C、Open G/D、紧五弦、慢角、清商等）。
+     */
+    case alternateStringTunings
+    /**
+     * 管乐器进阶调性、孔制切换、十二音详情与全档筒音转调。
+     */
+    case windFullLibrary
+    /**
+     * 完整练音测量会话、逐帧回看、选区统计与 JSON/CSV 导入导出。
+     */
+    case practiceWorkspace
+    /**
+     * 全频宽谱与最多 8 组命名频谱快照叠加对比。
+     */
+    case professionalSpectrum
+    /**
+     * 节拍器全部 12 种程序化合成音色。
+     */
+    case metronomeFullSounds
+    /**
+     * 节拍器自定义预设保存与管理。
+     */
+    case metronomePresets
+    /**
+     * 参考音柔和泛音音色、独立音量调节与纯律/三分损益音程比例。
+     */
+    case referenceTonePro
+}
+
+
+#if compiler(>=6)
+extension ProFeature: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeProFeature: FfiConverterRustBuffer {
+    typealias SwiftType = ProFeature
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ProFeature {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        case 1: return .microtonalTemperament
+
+        case 2: return .chineseSolfege
+
+        case 3: return .advancedInputPolicy
+
+        case 4: return .alternateStringTunings
+
+        case 5: return .windFullLibrary
+
+        case 6: return .practiceWorkspace
+
+        case 7: return .professionalSpectrum
+
+        case 8: return .metronomeFullSounds
+
+        case 9: return .metronomePresets
+
+        case 10: return .referenceTonePro
+
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: ProFeature, into buf: inout [UInt8]) {
+        switch value {
+
+
+        case .microtonalTemperament:
+            writeInt(&buf, Int32(1))
+
+
+        case .chineseSolfege:
+            writeInt(&buf, Int32(2))
+
+
+        case .advancedInputPolicy:
+            writeInt(&buf, Int32(3))
+
+
+        case .alternateStringTunings:
+            writeInt(&buf, Int32(4))
+
+
+        case .windFullLibrary:
+            writeInt(&buf, Int32(5))
+
+
+        case .practiceWorkspace:
+            writeInt(&buf, Int32(6))
+
+
+        case .professionalSpectrum:
+            writeInt(&buf, Int32(7))
+
+
+        case .metronomeFullSounds:
+            writeInt(&buf, Int32(8))
+
+
+        case .metronomePresets:
+            writeInt(&buf, Int32(9))
+
+
+        case .referenceTonePro:
+            writeInt(&buf, Int32(10))
+
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeProFeature_lift(_ buf: RustBuffer) throws -> ProFeature {
+    return try FfiConverterTypeProFeature.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeProFeature_lower(_ value: ProFeature) -> RustBuffer {
+    return FfiConverterTypeProFeature.lower(value)
+}
+
+
+extension ProFeature: Equatable, Hashable {}
+
+
+
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
+ * 参考音发声音色。
+ */
+
+public enum ReferenceTimbre {
+
+    /**
+     * 纯正弦波（标准校音）。
+     */
+    case pureSine
+    /**
+     * 柔和泛音（增强手机扬声器低音可听度）。
+     */
+    case warmHarmonic
+}
+
+
+#if compiler(>=6)
+extension ReferenceTimbre: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeReferenceTimbre: FfiConverterRustBuffer {
+    typealias SwiftType = ReferenceTimbre
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ReferenceTimbre {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        case 1: return .pureSine
+
+        case 2: return .warmHarmonic
+
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: ReferenceTimbre, into buf: inout [UInt8]) {
+        switch value {
+
+
+        case .pureSine:
+            writeInt(&buf, Int32(1))
+
+
+        case .warmHarmonic:
+            writeInt(&buf, Int32(2))
+
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReferenceTimbre_lift(_ buf: RustBuffer) throws -> ReferenceTimbre {
+    return try FfiConverterTypeReferenceTimbre.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReferenceTimbre_lower(_ value: ReferenceTimbre) -> RustBuffer {
+    return FfiConverterTypeReferenceTimbre.lower(value)
+}
+
+
+extension ReferenceTimbre: Equatable, Hashable {}
 
 
 
@@ -9148,6 +10470,56 @@ fileprivate struct FfiConverterSequenceTypeInstrument: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeIntervalReference: FfiConverterRustBuffer {
+    typealias SwiftType = [IntervalReference]
+
+    public static func write(_ value: [IntervalReference], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeIntervalReference.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [IntervalReference] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [IntervalReference]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeIntervalReference.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeMetronomePreset: FfiConverterRustBuffer {
+    typealias SwiftType = [MetronomePreset]
+
+    public static func write(_ value: [MetronomePreset], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeMetronomePreset.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [MetronomePreset] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [MetronomePreset]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeMetronomePreset.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypePartial: FfiConverterRustBuffer {
     typealias SwiftType = [Partial]
 
@@ -9265,6 +10637,31 @@ fileprivate struct FfiConverterSequenceTypePracticeTracePoint: FfiConverterRustB
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypePracticeTracePoint.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeProFeatureSpec: FfiConverterRustBuffer {
+    typealias SwiftType = [ProFeatureSpec]
+
+    public static func write(_ value: [ProFeatureSpec], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeProFeatureSpec.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [ProFeatureSpec] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [ProFeatureSpec]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeProFeatureSpec.read(from: &buf))
         }
         return seq
     }
@@ -9531,6 +10928,16 @@ public func centsBetween(freqHz: Double, targetHz: Double) -> Double?  {
 })
 }
 /**
+ * 解析并严格校验节拍器预设 JSON。
+ */
+public func decodeMetronomePresetsJson(json: String)throws  -> [MetronomePreset]  {
+    return try  FfiConverterSequenceTypeMetronomePreset.lift(try rustCallWithError(FfiConverterTypeMetronomePresetError_lift) {
+    uniffi_tunar_core_fn_func_decode_metronome_presets_json(
+        FfiConverterString.lower(json),$0
+    )
+})
+}
+/**
  * 平台一致的初始偏好。
  */
 public func defaultInputPolicy() -> InputPolicy  {
@@ -9549,11 +10956,118 @@ public func defaultInputStatus() -> InputStatus  {
 })
 }
 /**
+ * 返回默认的 4 条节拍器预设模板。
+ */
+public func defaultMetronomePresets() -> [MetronomePreset]  {
+    return try!  FfiConverterSequenceTypeMetronomePreset.lift(try! rustCall() {
+    uniffi_tunar_core_fn_func_default_metronome_presets($0
+    )
+})
+}
+/**
+ * 校验整套节拍器预设列表并编码为 UTF-8 JSON。
+ */
+public func encodeMetronomePresetsJson(presets: [MetronomePreset])throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeMetronomePresetError_lift) {
+    uniffi_tunar_core_fn_func_encode_metronome_presets_json(
+        FfiConverterSequenceTypeMetronomePreset.lower(presets),$0
+    )
+})
+}
+/**
+ * 根据永久买断标记、试用过期时间与当前时间戳评估用户权益状态。
+ */
+public func evaluateEntitlement(lifetimeUnlocked: Bool, trialExpiresAtEpochSecs: UInt64?, nowEpochSecs: UInt64) -> EntitlementState  {
+    return try!  FfiConverterTypeEntitlementState_lift(try! rustCall() {
+    uniffi_tunar_core_fn_func_evaluate_entitlement(
+        FfiConverterBool.lower(lifetimeUnlocked),
+        FfiConverterOptionUInt64.lower(trialExpiresAtEpochSecs),
+        FfiConverterUInt64.lower(nowEpochSecs),$0
+    )
+})
+}
+/**
+ * 授予一次激励试用并返回更新后的过期时间戳（Unix epoch 秒）。
+ */
+public func grantRewardedTrial(currentExpiresAtEpochSecs: UInt64?, nowEpochSecs: UInt64, durationSecs: UInt64) -> UInt64  {
+    return try!  FfiConverterUInt64.lift(try! rustCall() {
+    uniffi_tunar_core_fn_func_grant_rewarded_trial(
+        FfiConverterOptionUInt64.lower(currentExpiresAtEpochSecs),
+        FfiConverterUInt64.lower(nowEpochSecs),
+        FfiConverterUInt64.lower(durationSecs),$0
+    )
+})
+}
+/**
+ * 判断给定权益状态是否解锁指定功能。
+ */
+public func isFeatureUnlocked(state: EntitlementState, feature: ProFeature) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_tunar_core_fn_func_is_feature_unlocked(
+        FfiConverterTypeEntitlementState_lower(state),
+        FfiConverterTypeProFeature_lower(feature),$0
+    )
+})
+}
+/**
+ * 判断节拍器音色是否需要 Pro 权益。
+ */
+public func isMetronomeSoundPro(soundId: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_tunar_core_fn_func_is_metronome_sound_pro(
+        FfiConverterString.lower(soundId),$0
+    )
+})
+}
+/**
+ * 判断弦乐器定弦是否需要 Pro 权益。
+ */
+public func isStringTuningPro(instrumentId: String, tuningId: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_tunar_core_fn_func_is_string_tuning_pro(
+        FfiConverterString.lower(instrumentId),
+        FfiConverterString.lower(tuningId),$0
+    )
+})
+}
+/**
+ * 判断管乐器型号/孔制是否需要 Pro 权益。
+ */
+public func isWindVariantPro(instrumentId: String, variantId: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_tunar_core_fn_func_is_wind_variant_pro(
+        FfiConverterString.lower(instrumentId),
+        FfiConverterString.lower(variantId),$0
+    )
+})
+}
+/**
  * 列出全部乐器。
  */
 public func listInstruments() -> [Instrument]  {
     return try!  FfiConverterSequenceTypeInstrument.lift(try! rustCall() {
     uniffi_tunar_core_fn_func_list_instruments($0
+    )
+})
+}
+/**
+ * 生成纯律或三分损益五声的音程比例参考表。
+ */
+public func listIntervalReferences(rootHz: Double, a4Hz: Double, ratioSet: IntervalRatioSet) -> [IntervalReference]  {
+    return try!  FfiConverterSequenceTypeIntervalReference.lift(try! rustCall() {
+    uniffi_tunar_core_fn_func_list_interval_references(
+        FfiConverterDouble.lower(rootHz),
+        FfiConverterDouble.lower(a4Hz),
+        FfiConverterTypeIntervalRatioSet_lower(ratioSet),$0
+    )
+})
+}
+/**
+ * 列出全部 Pro 权益的双语说明目录。
+ */
+public func listProFeatures() -> [ProFeatureSpec]  {
+    return try!  FfiConverterSequenceTypeProFeatureSpec.lift(try! rustCall() {
+    uniffi_tunar_core_fn_func_list_pro_features($0
     )
 })
 }
@@ -9600,6 +11114,19 @@ public func midiToFreq(midi: Int32, a4Hz: Double) -> Double  {
 })
 }
 /**
+ * 按音色、采样率与音量计算安全无削波的参考音谐波增益配置。
+ */
+public func referenceToneProfile(frequencyHz: Double, sampleRate: Double, timbre: ReferenceTimbre, volume: Float) -> ReferenceToneProfile  {
+    return try!  FfiConverterTypeReferenceToneProfile_lift(try! rustCall() {
+    uniffi_tunar_core_fn_func_reference_tone_profile(
+        FfiConverterDouble.lower(frequencyHz),
+        FfiConverterDouble.lower(sampleRate),
+        FfiConverterTypeReferenceTimbre_lower(timbre),
+        FfiConverterFloat.lower(volume),$0
+    )
+})
+}
+/**
  * 任意 MIDI 音的唱名（按唱名体系与调式；乐器面板弦/孔唱名随用户配置重算用）。
  */
 public func solfegeForMidi(system: SolfegeSystem, key: KeyMode, midi: Int32) -> String  {
@@ -9608,6 +11135,16 @@ public func solfegeForMidi(system: SolfegeSystem, key: KeyMode, midi: Int32) -> 
         FfiConverterTypeSolfegeSystem_lower(system),
         FfiConverterTypeKeyMode_lower(key),
         FfiConverterInt32.lower(midi),$0
+    )
+})
+}
+/**
+ * 校验并规范化单条节拍器预设。
+ */
+public func validateMetronomePreset(preset: MetronomePreset)throws  -> MetronomePreset  {
+    return try  FfiConverterTypeMetronomePreset_lift(try rustCallWithError(FfiConverterTypeMetronomePresetError_lift) {
+    uniffi_tunar_core_fn_func_validate_metronome_preset(
+        FfiConverterTypeMetronomePreset_lower(preset),$0
     )
 })
 }
@@ -9645,13 +11182,46 @@ private let initializationResult: InitializationResult = {
     if (uniffi_tunar_core_checksum_func_cents_between() != 8851) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_tunar_core_checksum_func_decode_metronome_presets_json() != 32948) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_tunar_core_checksum_func_default_input_policy() != 27653) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_tunar_core_checksum_func_default_input_status() != 5976) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_tunar_core_checksum_func_default_metronome_presets() != 42638) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_tunar_core_checksum_func_encode_metronome_presets_json() != 32554) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_tunar_core_checksum_func_evaluate_entitlement() != 39317) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_tunar_core_checksum_func_grant_rewarded_trial() != 29519) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_tunar_core_checksum_func_is_feature_unlocked() != 27526) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_tunar_core_checksum_func_is_metronome_sound_pro() != 28693) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_tunar_core_checksum_func_is_string_tuning_pro() != 61441) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_tunar_core_checksum_func_is_wind_variant_pro() != 17031) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_tunar_core_checksum_func_list_instruments() != 56888) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_tunar_core_checksum_func_list_interval_references() != 47641) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_tunar_core_checksum_func_list_pro_features() != 58543) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_tunar_core_checksum_func_list_tool_tones() != 57203) {
@@ -9666,7 +11236,13 @@ private let initializationResult: InitializationResult = {
     if (uniffi_tunar_core_checksum_func_midi_to_freq() != 26088) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_tunar_core_checksum_func_reference_tone_profile() != 367) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_tunar_core_checksum_func_solfege_for_midi() != 52856) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_tunar_core_checksum_func_validate_metronome_preset() != 56549) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_tunar_core_checksum_func_wind_fingering_chart() != 51897) {

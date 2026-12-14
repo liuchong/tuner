@@ -583,6 +583,11 @@ void uniffi_tunar_core_fn_method_tunarengine_set_temperament(void*_Nonnull ptr, 
 RustBuffer uniffi_tunar_core_fn_func_cents_between(double freq_hz, double target_hz, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_FN_FUNC_DECODE_METRONOME_PRESETS_JSON
+#define UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_FN_FUNC_DECODE_METRONOME_PRESETS_JSON
+RustBuffer uniffi_tunar_core_fn_func_decode_metronome_presets_json(RustBuffer json, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_FN_FUNC_DEFAULT_INPUT_POLICY
 #define UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_FN_FUNC_DEFAULT_INPUT_POLICY
 RustBuffer uniffi_tunar_core_fn_func_default_input_policy(RustCallStatus *_Nonnull out_status
@@ -595,9 +600,61 @@ RustBuffer uniffi_tunar_core_fn_func_default_input_status(RustCallStatus *_Nonnu
 
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_FN_FUNC_DEFAULT_METRONOME_PRESETS
+#define UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_FN_FUNC_DEFAULT_METRONOME_PRESETS
+RustBuffer uniffi_tunar_core_fn_func_default_metronome_presets(RustCallStatus *_Nonnull out_status
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_FN_FUNC_ENCODE_METRONOME_PRESETS_JSON
+#define UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_FN_FUNC_ENCODE_METRONOME_PRESETS_JSON
+RustBuffer uniffi_tunar_core_fn_func_encode_metronome_presets_json(RustBuffer presets, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_FN_FUNC_EVALUATE_ENTITLEMENT
+#define UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_FN_FUNC_EVALUATE_ENTITLEMENT
+RustBuffer uniffi_tunar_core_fn_func_evaluate_entitlement(int8_t lifetime_unlocked, RustBuffer trial_expires_at_epoch_secs, uint64_t now_epoch_secs, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_FN_FUNC_GRANT_REWARDED_TRIAL
+#define UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_FN_FUNC_GRANT_REWARDED_TRIAL
+uint64_t uniffi_tunar_core_fn_func_grant_rewarded_trial(RustBuffer current_expires_at_epoch_secs, uint64_t now_epoch_secs, uint64_t duration_secs, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_FN_FUNC_IS_FEATURE_UNLOCKED
+#define UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_FN_FUNC_IS_FEATURE_UNLOCKED
+int8_t uniffi_tunar_core_fn_func_is_feature_unlocked(RustBuffer state, RustBuffer feature, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_FN_FUNC_IS_METRONOME_SOUND_PRO
+#define UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_FN_FUNC_IS_METRONOME_SOUND_PRO
+int8_t uniffi_tunar_core_fn_func_is_metronome_sound_pro(RustBuffer sound_id, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_FN_FUNC_IS_STRING_TUNING_PRO
+#define UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_FN_FUNC_IS_STRING_TUNING_PRO
+int8_t uniffi_tunar_core_fn_func_is_string_tuning_pro(RustBuffer instrument_id, RustBuffer tuning_id, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_FN_FUNC_IS_WIND_VARIANT_PRO
+#define UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_FN_FUNC_IS_WIND_VARIANT_PRO
+int8_t uniffi_tunar_core_fn_func_is_wind_variant_pro(RustBuffer instrument_id, RustBuffer variant_id, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_FN_FUNC_LIST_INSTRUMENTS
 #define UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_FN_FUNC_LIST_INSTRUMENTS
 RustBuffer uniffi_tunar_core_fn_func_list_instruments(RustCallStatus *_Nonnull out_status
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_FN_FUNC_LIST_INTERVAL_REFERENCES
+#define UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_FN_FUNC_LIST_INTERVAL_REFERENCES
+RustBuffer uniffi_tunar_core_fn_func_list_interval_references(double root_hz, double a4_hz, RustBuffer ratio_set, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_FN_FUNC_LIST_PRO_FEATURES
+#define UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_FN_FUNC_LIST_PRO_FEATURES
+RustBuffer uniffi_tunar_core_fn_func_list_pro_features(RustCallStatus *_Nonnull out_status
 
 );
 #endif
@@ -622,9 +679,19 @@ RustBuffer uniffi_tunar_core_fn_func_list_wind_variants(RustBuffer instrument_id
 double uniffi_tunar_core_fn_func_midi_to_freq(int32_t midi, double a4_hz, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_FN_FUNC_REFERENCE_TONE_PROFILE
+#define UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_FN_FUNC_REFERENCE_TONE_PROFILE
+RustBuffer uniffi_tunar_core_fn_func_reference_tone_profile(double frequency_hz, double sample_rate, RustBuffer timbre, float volume, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_FN_FUNC_SOLFEGE_FOR_MIDI
 #define UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_FN_FUNC_SOLFEGE_FOR_MIDI
 RustBuffer uniffi_tunar_core_fn_func_solfege_for_midi(RustBuffer system, RustBuffer key, int32_t midi, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_FN_FUNC_VALIDATE_METRONOME_PRESET
+#define UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_FN_FUNC_VALIDATE_METRONOME_PRESET
+RustBuffer uniffi_tunar_core_fn_func_validate_metronome_preset(RustBuffer preset, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_FN_FUNC_WIND_FINGERING_CHART
@@ -918,6 +985,12 @@ uint16_t uniffi_tunar_core_checksum_func_cents_between(void
 
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_CHECKSUM_FUNC_DECODE_METRONOME_PRESETS_JSON
+#define UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_CHECKSUM_FUNC_DECODE_METRONOME_PRESETS_JSON
+uint16_t uniffi_tunar_core_checksum_func_decode_metronome_presets_json(void
+
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_CHECKSUM_FUNC_DEFAULT_INPUT_POLICY
 #define UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_CHECKSUM_FUNC_DEFAULT_INPUT_POLICY
 uint16_t uniffi_tunar_core_checksum_func_default_input_policy(void
@@ -930,9 +1003,69 @@ uint16_t uniffi_tunar_core_checksum_func_default_input_status(void
 
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_CHECKSUM_FUNC_DEFAULT_METRONOME_PRESETS
+#define UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_CHECKSUM_FUNC_DEFAULT_METRONOME_PRESETS
+uint16_t uniffi_tunar_core_checksum_func_default_metronome_presets(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_CHECKSUM_FUNC_ENCODE_METRONOME_PRESETS_JSON
+#define UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_CHECKSUM_FUNC_ENCODE_METRONOME_PRESETS_JSON
+uint16_t uniffi_tunar_core_checksum_func_encode_metronome_presets_json(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_CHECKSUM_FUNC_EVALUATE_ENTITLEMENT
+#define UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_CHECKSUM_FUNC_EVALUATE_ENTITLEMENT
+uint16_t uniffi_tunar_core_checksum_func_evaluate_entitlement(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_CHECKSUM_FUNC_GRANT_REWARDED_TRIAL
+#define UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_CHECKSUM_FUNC_GRANT_REWARDED_TRIAL
+uint16_t uniffi_tunar_core_checksum_func_grant_rewarded_trial(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_CHECKSUM_FUNC_IS_FEATURE_UNLOCKED
+#define UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_CHECKSUM_FUNC_IS_FEATURE_UNLOCKED
+uint16_t uniffi_tunar_core_checksum_func_is_feature_unlocked(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_CHECKSUM_FUNC_IS_METRONOME_SOUND_PRO
+#define UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_CHECKSUM_FUNC_IS_METRONOME_SOUND_PRO
+uint16_t uniffi_tunar_core_checksum_func_is_metronome_sound_pro(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_CHECKSUM_FUNC_IS_STRING_TUNING_PRO
+#define UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_CHECKSUM_FUNC_IS_STRING_TUNING_PRO
+uint16_t uniffi_tunar_core_checksum_func_is_string_tuning_pro(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_CHECKSUM_FUNC_IS_WIND_VARIANT_PRO
+#define UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_CHECKSUM_FUNC_IS_WIND_VARIANT_PRO
+uint16_t uniffi_tunar_core_checksum_func_is_wind_variant_pro(void
+
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_CHECKSUM_FUNC_LIST_INSTRUMENTS
 #define UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_CHECKSUM_FUNC_LIST_INSTRUMENTS
 uint16_t uniffi_tunar_core_checksum_func_list_instruments(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_CHECKSUM_FUNC_LIST_INTERVAL_REFERENCES
+#define UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_CHECKSUM_FUNC_LIST_INTERVAL_REFERENCES
+uint16_t uniffi_tunar_core_checksum_func_list_interval_references(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_CHECKSUM_FUNC_LIST_PRO_FEATURES
+#define UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_CHECKSUM_FUNC_LIST_PRO_FEATURES
+uint16_t uniffi_tunar_core_checksum_func_list_pro_features(void
 
 );
 #endif
@@ -960,9 +1093,21 @@ uint16_t uniffi_tunar_core_checksum_func_midi_to_freq(void
 
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_CHECKSUM_FUNC_REFERENCE_TONE_PROFILE
+#define UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_CHECKSUM_FUNC_REFERENCE_TONE_PROFILE
+uint16_t uniffi_tunar_core_checksum_func_reference_tone_profile(void
+
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_CHECKSUM_FUNC_SOLFEGE_FOR_MIDI
 #define UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_CHECKSUM_FUNC_SOLFEGE_FOR_MIDI
 uint16_t uniffi_tunar_core_checksum_func_solfege_for_midi(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_CHECKSUM_FUNC_VALIDATE_METRONOME_PRESET
+#define UNIFFI_FFIDEF_UNIFFI_TUNAR_CORE_CHECKSUM_FUNC_VALIDATE_METRONOME_PRESET
+uint16_t uniffi_tunar_core_checksum_func_validate_metronome_preset(void
 
 );
 #endif

@@ -18,20 +18,20 @@ package uniffi.tunar_core
 // compile the Rust component. The easiest way to ensure this is to bundle the Kotlin
 // helpers directly inline like we're doing here.
 
-import com.sun.jna.Library
+import com.sun.jna.Callback
 import com.sun.jna.IntegerType
+import com.sun.jna.Library
 import com.sun.jna.Native
 import com.sun.jna.Pointer
 import com.sun.jna.Structure
-import com.sun.jna.Callback
 import com.sun.jna.ptr.*
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.CharBuffer
 import java.nio.charset.CodingErrorAction
-import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 // This is a helper for safely working with byte buffers returned from the Rust code.
 // A rust-owned buffer is represented by its capacity, its current length, and a
@@ -45,29 +45,41 @@ open class RustBuffer : Structure() {
     // Note: `capacity` and `len` are actually `ULong` values, but JVM only supports signed values.
     // When dealing with these fields, make sure to call `toULong()`.
     @JvmField var capacity: Long = 0
+
     @JvmField var len: Long = 0
+
     @JvmField var data: Pointer? = null
 
-    class ByValue: RustBuffer(), Structure.ByValue
-    class ByReference: RustBuffer(), Structure.ByReference
+    class ByValue :
+        RustBuffer(),
+        Structure.ByValue
 
-   internal fun setValue(other: RustBuffer) {
+    class ByReference :
+        RustBuffer(),
+        Structure.ByReference
+
+    internal fun setValue(other: RustBuffer) {
         capacity = other.capacity
         len = other.len
         data = other.data
     }
 
     companion object {
-        internal fun alloc(size: ULong = 0UL) = uniffiRustCall() { status ->
-            // Note: need to convert the size to a `Long` value to make this work with JVM.
-            UniffiLib.INSTANCE.ffi_tunar_core_rustbuffer_alloc(size.toLong(), status)
-        }.also {
-            if(it.data == null) {
-               throw RuntimeException("RustBuffer.alloc() returned null data pointer (size=${size})")
-           }
-        }
+        internal fun alloc(size: ULong = 0UL) =
+            uniffiRustCall { status ->
+                // Note: need to convert the size to a `Long` value to make this work with JVM.
+                UniffiLib.INSTANCE.ffi_tunar_core_rustbuffer_alloc(size.toLong(), status)
+            }.also {
+                if (it.data == null) {
+                    throw RuntimeException("RustBuffer.alloc() returned null data pointer (size=$size)")
+                }
+            }
 
-        internal fun create(capacity: ULong, len: ULong, data: Pointer?): RustBuffer.ByValue {
+        internal fun create(
+            capacity: ULong,
+            len: ULong,
+            data: Pointer?,
+        ): RustBuffer.ByValue {
             var buf = RustBuffer.ByValue()
             buf.capacity = capacity.toLong()
             buf.len = len.toLong()
@@ -75,9 +87,10 @@ open class RustBuffer : Structure() {
             return buf
         }
 
-        internal fun free(buf: RustBuffer.ByValue) = uniffiRustCall() { status ->
-            UniffiLib.INSTANCE.ffi_tunar_core_rustbuffer_free(buf, status)
-        }
+        internal fun free(buf: RustBuffer.ByValue) =
+            uniffiRustCall { status ->
+                UniffiLib.INSTANCE.ffi_tunar_core_rustbuffer_free(buf, status)
+            }
     }
 
     @Suppress("TooGenericExceptionThrown")
@@ -130,10 +143,14 @@ class RustBufferByReference : ByReference(16) {
 @Structure.FieldOrder("len", "data")
 internal open class ForeignBytes : Structure() {
     @JvmField var len: Int = 0
+
     @JvmField var data: Pointer? = null
 
-    class ByValue : ForeignBytes(), Structure.ByValue
+    class ByValue :
+        ForeignBytes(),
+        Structure.ByValue
 }
+
 /**
  * The FfiConverter interface handles converter types to and from the FFI
  *
@@ -163,7 +180,10 @@ public interface FfiConverter<KotlinType, FfiType> {
     fun allocationSize(value: KotlinType): ULong
 
     // Write a Kotlin type to a `ByteBuffer`
-    fun write(value: KotlinType, buf: ByteBuffer)
+    fun write(
+        value: KotlinType,
+        buf: ByteBuffer,
+    )
 
     // Lower a value into a `RustBuffer`
     //
@@ -174,9 +194,10 @@ public interface FfiConverter<KotlinType, FfiType> {
     fun lowerIntoRustBuffer(value: KotlinType): RustBuffer.ByValue {
         val rbuf = RustBuffer.alloc(allocationSize(value))
         try {
-            val bbuf = rbuf.data!!.getByteBuffer(0, rbuf.capacity).also {
-                it.order(ByteOrder.BIG_ENDIAN)
-            }
+            val bbuf =
+                rbuf.data!!.getByteBuffer(0, rbuf.capacity).also {
+                    it.order(ByteOrder.BIG_ENDIAN)
+                }
             write(value, bbuf)
             rbuf.writeField("len", bbuf.position().toLong())
             return rbuf
@@ -193,11 +214,11 @@ public interface FfiConverter<KotlinType, FfiType> {
     fun liftFromRustBuffer(rbuf: RustBuffer.ByValue): KotlinType {
         val byteBuf = rbuf.asByteBuffer()!!
         try {
-           val item = read(byteBuf)
-           if (byteBuf.hasRemaining()) {
-               throw RuntimeException("junk remaining in buffer after lifting, something is very wrong!!")
-           }
-           return item
+            val item = read(byteBuf)
+            if (byteBuf.hasRemaining()) {
+                throw RuntimeException("junk remaining in buffer after lifting, something is very wrong!!")
+            }
+            return item
         } finally {
             RustBuffer.free(rbuf)
         }
@@ -209,8 +230,9 @@ public interface FfiConverter<KotlinType, FfiType> {
  *
  * @suppress
  */
-public interface FfiConverterRustBuffer<KotlinType>: FfiConverter<KotlinType, RustBuffer.ByValue> {
+public interface FfiConverterRustBuffer<KotlinType> : FfiConverter<KotlinType, RustBuffer.ByValue> {
     override fun lift(value: RustBuffer.ByValue) = liftFromRustBuffer(value)
+
     override fun lower(value: KotlinType) = lowerIntoRustBuffer(value)
 }
 // A handful of classes and functions to support the generated data structures.
@@ -223,24 +245,24 @@ internal const val UNIFFI_CALL_UNEXPECTED_ERROR = 2.toByte()
 @Structure.FieldOrder("code", "error_buf")
 internal open class UniffiRustCallStatus : Structure() {
     @JvmField var code: Byte = 0
+
     @JvmField var error_buf: RustBuffer.ByValue = RustBuffer.ByValue()
 
-    class ByValue: UniffiRustCallStatus(), Structure.ByValue
+    class ByValue :
+        UniffiRustCallStatus(),
+        Structure.ByValue
 
-    fun isSuccess(): Boolean {
-        return code == UNIFFI_CALL_SUCCESS
-    }
+    fun isSuccess(): Boolean = code == UNIFFI_CALL_SUCCESS
 
-    fun isError(): Boolean {
-        return code == UNIFFI_CALL_ERROR
-    }
+    fun isError(): Boolean = code == UNIFFI_CALL_ERROR
 
-    fun isPanic(): Boolean {
-        return code == UNIFFI_CALL_UNEXPECTED_ERROR
-    }
+    fun isPanic(): Boolean = code == UNIFFI_CALL_UNEXPECTED_ERROR
 
     companion object {
-        fun create(code: Byte, errorBuf: RustBuffer.ByValue): UniffiRustCallStatus.ByValue {
+        fun create(
+            code: Byte,
+            errorBuf: RustBuffer.ByValue,
+        ): UniffiRustCallStatus.ByValue {
             val callStatus = UniffiRustCallStatus.ByValue()
             callStatus.code = code
             callStatus.error_buf = errorBuf
@@ -249,7 +271,9 @@ internal open class UniffiRustCallStatus : Structure() {
     }
 }
 
-class InternalException(message: String) : kotlin.Exception(message)
+class InternalException(
+    message: String,
+) : kotlin.Exception(message)
 
 /**
  * Each top-level error class has a companion object that can lift the error from the call status's rust buffer
@@ -257,7 +281,7 @@ class InternalException(message: String) : kotlin.Exception(message)
  * @suppress
  */
 interface UniffiRustCallStatusErrorHandler<E> {
-    fun lift(error_buf: RustBuffer.ByValue): E;
+    fun lift(error_buf: RustBuffer.ByValue): E
 }
 
 // Helpers for calling Rust
@@ -265,7 +289,10 @@ interface UniffiRustCallStatusErrorHandler<E> {
 // synchronize itself
 
 // Call a rust function that returns a Result<>.  Pass in the Error class companion that corresponds to the Err
-private inline fun <U, E: kotlin.Exception> uniffiRustCallWithError(errorHandler: UniffiRustCallStatusErrorHandler<E>, callback: (UniffiRustCallStatus) -> U): U {
+private inline fun <U, E : kotlin.Exception> uniffiRustCallWithError(
+    errorHandler: UniffiRustCallStatusErrorHandler<E>,
+    callback: (UniffiRustCallStatus) -> U,
+): U {
     var status = UniffiRustCallStatus()
     val return_value = callback(status)
     uniffiCheckCallStatus(errorHandler, status)
@@ -273,7 +300,10 @@ private inline fun <U, E: kotlin.Exception> uniffiRustCallWithError(errorHandler
 }
 
 // Check UniffiRustCallStatus and throw an error if the call wasn't successful
-private fun<E: kotlin.Exception> uniffiCheckCallStatus(errorHandler: UniffiRustCallStatusErrorHandler<E>, status: UniffiRustCallStatus) {
+private fun <E : kotlin.Exception> uniffiCheckCallStatus(
+    errorHandler: UniffiRustCallStatusErrorHandler<E>,
+    status: UniffiRustCallStatus,
+) {
     if (status.isSuccess()) {
         return
     } else if (status.isError()) {
@@ -297,7 +327,7 @@ private fun<E: kotlin.Exception> uniffiCheckCallStatus(errorHandler: UniffiRustC
  *
  * @suppress
  */
-object UniffiNullRustCallStatusErrorHandler: UniffiRustCallStatusErrorHandler<InternalException> {
+object UniffiNullRustCallStatusErrorHandler : UniffiRustCallStatusErrorHandler<InternalException> {
     override fun lift(error_buf: RustBuffer.ByValue): InternalException {
         RustBuffer.free(error_buf)
         return InternalException("Unexpected CALL_ERROR")
@@ -305,32 +335,31 @@ object UniffiNullRustCallStatusErrorHandler: UniffiRustCallStatusErrorHandler<In
 }
 
 // Call a rust function that returns a plain value
-private inline fun <U> uniffiRustCall(callback: (UniffiRustCallStatus) -> U): U {
-    return uniffiRustCallWithError(UniffiNullRustCallStatusErrorHandler, callback)
-}
+private inline fun <U> uniffiRustCall(callback: (UniffiRustCallStatus) -> U): U =
+    uniffiRustCallWithError(UniffiNullRustCallStatusErrorHandler, callback)
 
-internal inline fun<T> uniffiTraitInterfaceCall(
+internal inline fun <T> uniffiTraitInterfaceCall(
     callStatus: UniffiRustCallStatus,
     makeCall: () -> T,
     writeReturn: (T) -> Unit,
 ) {
     try {
         writeReturn(makeCall())
-    } catch(e: kotlin.Exception) {
+    } catch (e: kotlin.Exception) {
         callStatus.code = UNIFFI_CALL_UNEXPECTED_ERROR
         callStatus.error_buf = FfiConverterString.lower(e.toString())
     }
 }
 
-internal inline fun<T, reified E: Throwable> uniffiTraitInterfaceCallWithError(
+internal inline fun <T, reified E : Throwable> uniffiTraitInterfaceCallWithError(
     callStatus: UniffiRustCallStatus,
     makeCall: () -> T,
     writeReturn: (T) -> Unit,
-    lowerError: (E) -> RustBuffer.ByValue
+    lowerError: (E) -> RustBuffer.ByValue,
 ) {
     try {
         writeReturn(makeCall())
-    } catch(e: kotlin.Exception) {
+    } catch (e: kotlin.Exception) {
         if (e is E) {
             callStatus.code = UNIFFI_CALL_ERROR
             callStatus.error_buf = lowerError(e)
@@ -340,12 +369,15 @@ internal inline fun<T, reified E: Throwable> uniffiTraitInterfaceCallWithError(
         }
     }
 }
+
 // Map handles to objects
 //
 // This is used pass an opaque 64-bit handle representing a foreign object to the Rust code.
-internal class UniffiHandleMap<T: Any> {
+internal class UniffiHandleMap<T : Any> {
     private val map = ConcurrentHashMap<Long, T>()
-    private val counter = java.util.concurrent.atomic.AtomicLong(0)
+    private val counter =
+        java.util.concurrent.atomic
+            .AtomicLong(0)
 
     val size: Int
         get() = map.size
@@ -358,14 +390,10 @@ internal class UniffiHandleMap<T: Any> {
     }
 
     // Get an object from the handle map
-    fun get(handle: Long): T {
-        return map.get(handle) ?: throw InternalException("UniffiHandleMap.get: Invalid handle")
-    }
+    fun get(handle: Long): T = map.get(handle) ?: throw InternalException("UniffiHandleMap.get: Invalid handle")
 
     // Remove an entry from the handlemap and get the Kotlin object back
-    fun remove(handle: Long): T {
-        return map.remove(handle) ?: throw InternalException("UniffiHandleMap: Invalid handle")
-    }
+    fun remove(handle: Long): T = map.remove(handle) ?: throw InternalException("UniffiHandleMap: Invalid handle")
 }
 
 // Contains loading, initialization code,
@@ -379,22 +407,25 @@ private fun findLibraryName(componentName: String): String {
     return "tunar_core"
 }
 
-private inline fun <reified Lib : Library> loadIndirect(
-    componentName: String
-): Lib {
-    return Native.load<Lib>(findLibraryName(componentName), Lib::class.java)
-}
+private inline fun <reified Lib : Library> loadIndirect(componentName: String): Lib =
+    Native.load<Lib>(findLibraryName(componentName), Lib::class.java)
 
 // Define FFI callback types
 internal interface UniffiRustFutureContinuationCallback : com.sun.jna.Callback {
-    fun callback(`data`: Long,`pollResult`: Byte,)
+    fun callback(
+        `data`: Long,
+        `pollResult`: Byte,
+    )
 }
+
 internal interface UniffiForeignFutureFree : com.sun.jna.Callback {
-    fun callback(`handle`: Long,)
+    fun callback(`handle`: Long)
 }
+
 internal interface UniffiCallbackInterfaceFree : com.sun.jna.Callback {
-    fun callback(`handle`: Long,)
+    fun callback(`handle`: Long)
 }
+
 @Structure.FieldOrder("handle", "free")
 internal open class UniffiForeignFuture(
     @JvmField internal var `handle`: Long = 0.toLong(),
@@ -403,14 +434,15 @@ internal open class UniffiForeignFuture(
     class UniffiByValue(
         `handle`: Long = 0.toLong(),
         `free`: UniffiForeignFutureFree? = null,
-    ): UniffiForeignFuture(`handle`,`free`,), Structure.ByValue
+    ) : UniffiForeignFuture(`handle`, `free`),
+        Structure.ByValue
 
-   internal fun uniffiSetValue(other: UniffiForeignFuture) {
+    internal fun uniffiSetValue(other: UniffiForeignFuture) {
         `handle` = other.`handle`
         `free` = other.`free`
     }
-
 }
+
 @Structure.FieldOrder("returnValue", "callStatus")
 internal open class UniffiForeignFutureStructU8(
     @JvmField internal var `returnValue`: Byte = 0.toByte(),
@@ -419,17 +451,22 @@ internal open class UniffiForeignFutureStructU8(
     class UniffiByValue(
         `returnValue`: Byte = 0.toByte(),
         `callStatus`: UniffiRustCallStatus.ByValue = UniffiRustCallStatus.ByValue(),
-    ): UniffiForeignFutureStructU8(`returnValue`,`callStatus`,), Structure.ByValue
+    ) : UniffiForeignFutureStructU8(`returnValue`, `callStatus`),
+        Structure.ByValue
 
-   internal fun uniffiSetValue(other: UniffiForeignFutureStructU8) {
+    internal fun uniffiSetValue(other: UniffiForeignFutureStructU8) {
         `returnValue` = other.`returnValue`
         `callStatus` = other.`callStatus`
     }
+}
 
-}
 internal interface UniffiForeignFutureCompleteU8 : com.sun.jna.Callback {
-    fun callback(`callbackData`: Long,`result`: UniffiForeignFutureStructU8.UniffiByValue,)
+    fun callback(
+        `callbackData`: Long,
+        `result`: UniffiForeignFutureStructU8.UniffiByValue,
+    )
 }
+
 @Structure.FieldOrder("returnValue", "callStatus")
 internal open class UniffiForeignFutureStructI8(
     @JvmField internal var `returnValue`: Byte = 0.toByte(),
@@ -438,17 +475,22 @@ internal open class UniffiForeignFutureStructI8(
     class UniffiByValue(
         `returnValue`: Byte = 0.toByte(),
         `callStatus`: UniffiRustCallStatus.ByValue = UniffiRustCallStatus.ByValue(),
-    ): UniffiForeignFutureStructI8(`returnValue`,`callStatus`,), Structure.ByValue
+    ) : UniffiForeignFutureStructI8(`returnValue`, `callStatus`),
+        Structure.ByValue
 
-   internal fun uniffiSetValue(other: UniffiForeignFutureStructI8) {
+    internal fun uniffiSetValue(other: UniffiForeignFutureStructI8) {
         `returnValue` = other.`returnValue`
         `callStatus` = other.`callStatus`
     }
+}
 
-}
 internal interface UniffiForeignFutureCompleteI8 : com.sun.jna.Callback {
-    fun callback(`callbackData`: Long,`result`: UniffiForeignFutureStructI8.UniffiByValue,)
+    fun callback(
+        `callbackData`: Long,
+        `result`: UniffiForeignFutureStructI8.UniffiByValue,
+    )
 }
+
 @Structure.FieldOrder("returnValue", "callStatus")
 internal open class UniffiForeignFutureStructU16(
     @JvmField internal var `returnValue`: Short = 0.toShort(),
@@ -457,17 +499,22 @@ internal open class UniffiForeignFutureStructU16(
     class UniffiByValue(
         `returnValue`: Short = 0.toShort(),
         `callStatus`: UniffiRustCallStatus.ByValue = UniffiRustCallStatus.ByValue(),
-    ): UniffiForeignFutureStructU16(`returnValue`,`callStatus`,), Structure.ByValue
+    ) : UniffiForeignFutureStructU16(`returnValue`, `callStatus`),
+        Structure.ByValue
 
-   internal fun uniffiSetValue(other: UniffiForeignFutureStructU16) {
+    internal fun uniffiSetValue(other: UniffiForeignFutureStructU16) {
         `returnValue` = other.`returnValue`
         `callStatus` = other.`callStatus`
     }
+}
 
-}
 internal interface UniffiForeignFutureCompleteU16 : com.sun.jna.Callback {
-    fun callback(`callbackData`: Long,`result`: UniffiForeignFutureStructU16.UniffiByValue,)
+    fun callback(
+        `callbackData`: Long,
+        `result`: UniffiForeignFutureStructU16.UniffiByValue,
+    )
 }
+
 @Structure.FieldOrder("returnValue", "callStatus")
 internal open class UniffiForeignFutureStructI16(
     @JvmField internal var `returnValue`: Short = 0.toShort(),
@@ -476,17 +523,22 @@ internal open class UniffiForeignFutureStructI16(
     class UniffiByValue(
         `returnValue`: Short = 0.toShort(),
         `callStatus`: UniffiRustCallStatus.ByValue = UniffiRustCallStatus.ByValue(),
-    ): UniffiForeignFutureStructI16(`returnValue`,`callStatus`,), Structure.ByValue
+    ) : UniffiForeignFutureStructI16(`returnValue`, `callStatus`),
+        Structure.ByValue
 
-   internal fun uniffiSetValue(other: UniffiForeignFutureStructI16) {
+    internal fun uniffiSetValue(other: UniffiForeignFutureStructI16) {
         `returnValue` = other.`returnValue`
         `callStatus` = other.`callStatus`
     }
+}
 
-}
 internal interface UniffiForeignFutureCompleteI16 : com.sun.jna.Callback {
-    fun callback(`callbackData`: Long,`result`: UniffiForeignFutureStructI16.UniffiByValue,)
+    fun callback(
+        `callbackData`: Long,
+        `result`: UniffiForeignFutureStructI16.UniffiByValue,
+    )
 }
+
 @Structure.FieldOrder("returnValue", "callStatus")
 internal open class UniffiForeignFutureStructU32(
     @JvmField internal var `returnValue`: Int = 0,
@@ -495,17 +547,22 @@ internal open class UniffiForeignFutureStructU32(
     class UniffiByValue(
         `returnValue`: Int = 0,
         `callStatus`: UniffiRustCallStatus.ByValue = UniffiRustCallStatus.ByValue(),
-    ): UniffiForeignFutureStructU32(`returnValue`,`callStatus`,), Structure.ByValue
+    ) : UniffiForeignFutureStructU32(`returnValue`, `callStatus`),
+        Structure.ByValue
 
-   internal fun uniffiSetValue(other: UniffiForeignFutureStructU32) {
+    internal fun uniffiSetValue(other: UniffiForeignFutureStructU32) {
         `returnValue` = other.`returnValue`
         `callStatus` = other.`callStatus`
     }
+}
 
-}
 internal interface UniffiForeignFutureCompleteU32 : com.sun.jna.Callback {
-    fun callback(`callbackData`: Long,`result`: UniffiForeignFutureStructU32.UniffiByValue,)
+    fun callback(
+        `callbackData`: Long,
+        `result`: UniffiForeignFutureStructU32.UniffiByValue,
+    )
 }
+
 @Structure.FieldOrder("returnValue", "callStatus")
 internal open class UniffiForeignFutureStructI32(
     @JvmField internal var `returnValue`: Int = 0,
@@ -514,17 +571,22 @@ internal open class UniffiForeignFutureStructI32(
     class UniffiByValue(
         `returnValue`: Int = 0,
         `callStatus`: UniffiRustCallStatus.ByValue = UniffiRustCallStatus.ByValue(),
-    ): UniffiForeignFutureStructI32(`returnValue`,`callStatus`,), Structure.ByValue
+    ) : UniffiForeignFutureStructI32(`returnValue`, `callStatus`),
+        Structure.ByValue
 
-   internal fun uniffiSetValue(other: UniffiForeignFutureStructI32) {
+    internal fun uniffiSetValue(other: UniffiForeignFutureStructI32) {
         `returnValue` = other.`returnValue`
         `callStatus` = other.`callStatus`
     }
+}
 
-}
 internal interface UniffiForeignFutureCompleteI32 : com.sun.jna.Callback {
-    fun callback(`callbackData`: Long,`result`: UniffiForeignFutureStructI32.UniffiByValue,)
+    fun callback(
+        `callbackData`: Long,
+        `result`: UniffiForeignFutureStructI32.UniffiByValue,
+    )
 }
+
 @Structure.FieldOrder("returnValue", "callStatus")
 internal open class UniffiForeignFutureStructU64(
     @JvmField internal var `returnValue`: Long = 0.toLong(),
@@ -533,17 +595,22 @@ internal open class UniffiForeignFutureStructU64(
     class UniffiByValue(
         `returnValue`: Long = 0.toLong(),
         `callStatus`: UniffiRustCallStatus.ByValue = UniffiRustCallStatus.ByValue(),
-    ): UniffiForeignFutureStructU64(`returnValue`,`callStatus`,), Structure.ByValue
+    ) : UniffiForeignFutureStructU64(`returnValue`, `callStatus`),
+        Structure.ByValue
 
-   internal fun uniffiSetValue(other: UniffiForeignFutureStructU64) {
+    internal fun uniffiSetValue(other: UniffiForeignFutureStructU64) {
         `returnValue` = other.`returnValue`
         `callStatus` = other.`callStatus`
     }
+}
 
-}
 internal interface UniffiForeignFutureCompleteU64 : com.sun.jna.Callback {
-    fun callback(`callbackData`: Long,`result`: UniffiForeignFutureStructU64.UniffiByValue,)
+    fun callback(
+        `callbackData`: Long,
+        `result`: UniffiForeignFutureStructU64.UniffiByValue,
+    )
 }
+
 @Structure.FieldOrder("returnValue", "callStatus")
 internal open class UniffiForeignFutureStructI64(
     @JvmField internal var `returnValue`: Long = 0.toLong(),
@@ -552,17 +619,22 @@ internal open class UniffiForeignFutureStructI64(
     class UniffiByValue(
         `returnValue`: Long = 0.toLong(),
         `callStatus`: UniffiRustCallStatus.ByValue = UniffiRustCallStatus.ByValue(),
-    ): UniffiForeignFutureStructI64(`returnValue`,`callStatus`,), Structure.ByValue
+    ) : UniffiForeignFutureStructI64(`returnValue`, `callStatus`),
+        Structure.ByValue
 
-   internal fun uniffiSetValue(other: UniffiForeignFutureStructI64) {
+    internal fun uniffiSetValue(other: UniffiForeignFutureStructI64) {
         `returnValue` = other.`returnValue`
         `callStatus` = other.`callStatus`
     }
+}
 
-}
 internal interface UniffiForeignFutureCompleteI64 : com.sun.jna.Callback {
-    fun callback(`callbackData`: Long,`result`: UniffiForeignFutureStructI64.UniffiByValue,)
+    fun callback(
+        `callbackData`: Long,
+        `result`: UniffiForeignFutureStructI64.UniffiByValue,
+    )
 }
+
 @Structure.FieldOrder("returnValue", "callStatus")
 internal open class UniffiForeignFutureStructF32(
     @JvmField internal var `returnValue`: Float = 0.0f,
@@ -571,17 +643,22 @@ internal open class UniffiForeignFutureStructF32(
     class UniffiByValue(
         `returnValue`: Float = 0.0f,
         `callStatus`: UniffiRustCallStatus.ByValue = UniffiRustCallStatus.ByValue(),
-    ): UniffiForeignFutureStructF32(`returnValue`,`callStatus`,), Structure.ByValue
+    ) : UniffiForeignFutureStructF32(`returnValue`, `callStatus`),
+        Structure.ByValue
 
-   internal fun uniffiSetValue(other: UniffiForeignFutureStructF32) {
+    internal fun uniffiSetValue(other: UniffiForeignFutureStructF32) {
         `returnValue` = other.`returnValue`
         `callStatus` = other.`callStatus`
     }
+}
 
-}
 internal interface UniffiForeignFutureCompleteF32 : com.sun.jna.Callback {
-    fun callback(`callbackData`: Long,`result`: UniffiForeignFutureStructF32.UniffiByValue,)
+    fun callback(
+        `callbackData`: Long,
+        `result`: UniffiForeignFutureStructF32.UniffiByValue,
+    )
 }
+
 @Structure.FieldOrder("returnValue", "callStatus")
 internal open class UniffiForeignFutureStructF64(
     @JvmField internal var `returnValue`: Double = 0.0,
@@ -590,17 +667,22 @@ internal open class UniffiForeignFutureStructF64(
     class UniffiByValue(
         `returnValue`: Double = 0.0,
         `callStatus`: UniffiRustCallStatus.ByValue = UniffiRustCallStatus.ByValue(),
-    ): UniffiForeignFutureStructF64(`returnValue`,`callStatus`,), Structure.ByValue
+    ) : UniffiForeignFutureStructF64(`returnValue`, `callStatus`),
+        Structure.ByValue
 
-   internal fun uniffiSetValue(other: UniffiForeignFutureStructF64) {
+    internal fun uniffiSetValue(other: UniffiForeignFutureStructF64) {
         `returnValue` = other.`returnValue`
         `callStatus` = other.`callStatus`
     }
+}
 
-}
 internal interface UniffiForeignFutureCompleteF64 : com.sun.jna.Callback {
-    fun callback(`callbackData`: Long,`result`: UniffiForeignFutureStructF64.UniffiByValue,)
+    fun callback(
+        `callbackData`: Long,
+        `result`: UniffiForeignFutureStructF64.UniffiByValue,
+    )
 }
+
 @Structure.FieldOrder("returnValue", "callStatus")
 internal open class UniffiForeignFutureStructPointer(
     @JvmField internal var `returnValue`: Pointer = Pointer.NULL,
@@ -609,17 +691,22 @@ internal open class UniffiForeignFutureStructPointer(
     class UniffiByValue(
         `returnValue`: Pointer = Pointer.NULL,
         `callStatus`: UniffiRustCallStatus.ByValue = UniffiRustCallStatus.ByValue(),
-    ): UniffiForeignFutureStructPointer(`returnValue`,`callStatus`,), Structure.ByValue
+    ) : UniffiForeignFutureStructPointer(`returnValue`, `callStatus`),
+        Structure.ByValue
 
-   internal fun uniffiSetValue(other: UniffiForeignFutureStructPointer) {
+    internal fun uniffiSetValue(other: UniffiForeignFutureStructPointer) {
         `returnValue` = other.`returnValue`
         `callStatus` = other.`callStatus`
     }
+}
 
-}
 internal interface UniffiForeignFutureCompletePointer : com.sun.jna.Callback {
-    fun callback(`callbackData`: Long,`result`: UniffiForeignFutureStructPointer.UniffiByValue,)
+    fun callback(
+        `callbackData`: Long,
+        `result`: UniffiForeignFutureStructPointer.UniffiByValue,
+    )
 }
+
 @Structure.FieldOrder("returnValue", "callStatus")
 internal open class UniffiForeignFutureStructRustBuffer(
     @JvmField internal var `returnValue`: RustBuffer.ByValue = RustBuffer.ByValue(),
@@ -628,234 +715,42 @@ internal open class UniffiForeignFutureStructRustBuffer(
     class UniffiByValue(
         `returnValue`: RustBuffer.ByValue = RustBuffer.ByValue(),
         `callStatus`: UniffiRustCallStatus.ByValue = UniffiRustCallStatus.ByValue(),
-    ): UniffiForeignFutureStructRustBuffer(`returnValue`,`callStatus`,), Structure.ByValue
+    ) : UniffiForeignFutureStructRustBuffer(`returnValue`, `callStatus`),
+        Structure.ByValue
 
-   internal fun uniffiSetValue(other: UniffiForeignFutureStructRustBuffer) {
+    internal fun uniffiSetValue(other: UniffiForeignFutureStructRustBuffer) {
         `returnValue` = other.`returnValue`
         `callStatus` = other.`callStatus`
     }
+}
 
-}
 internal interface UniffiForeignFutureCompleteRustBuffer : com.sun.jna.Callback {
-    fun callback(`callbackData`: Long,`result`: UniffiForeignFutureStructRustBuffer.UniffiByValue,)
+    fun callback(
+        `callbackData`: Long,
+        `result`: UniffiForeignFutureStructRustBuffer.UniffiByValue,
+    )
 }
+
 @Structure.FieldOrder("callStatus")
 internal open class UniffiForeignFutureStructVoid(
     @JvmField internal var `callStatus`: UniffiRustCallStatus.ByValue = UniffiRustCallStatus.ByValue(),
 ) : Structure() {
     class UniffiByValue(
         `callStatus`: UniffiRustCallStatus.ByValue = UniffiRustCallStatus.ByValue(),
-    ): UniffiForeignFutureStructVoid(`callStatus`,), Structure.ByValue
+    ) : UniffiForeignFutureStructVoid(`callStatus`),
+        Structure.ByValue
 
-   internal fun uniffiSetValue(other: UniffiForeignFutureStructVoid) {
+    internal fun uniffiSetValue(other: UniffiForeignFutureStructVoid) {
         `callStatus` = other.`callStatus`
     }
-
 }
+
 internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
-    fun callback(`callbackData`: Long,`result`: UniffiForeignFutureStructVoid.UniffiByValue,)
+    fun callback(
+        `callbackData`: Long,
+        `result`: UniffiForeignFutureStructVoid.UniffiByValue,
+    )
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 // For large crates we prevent `MethodTooLargeException` (see #2340)
 // N.B. the name of the extension is very misleading, since it is
@@ -872,147 +767,171 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 // when the library is loaded.
 internal interface IntegrityCheckingUniffiLib : Library {
     // Integrity check functions only
-    fun uniffi_tunar_core_checksum_func_cents_between(
-): Short
-fun uniffi_tunar_core_checksum_func_default_input_policy(
-): Short
-fun uniffi_tunar_core_checksum_func_default_input_status(
-): Short
-fun uniffi_tunar_core_checksum_func_list_instruments(
-): Short
-fun uniffi_tunar_core_checksum_func_list_tool_tones(
-): Short
-fun uniffi_tunar_core_checksum_func_list_tunings(
-): Short
-fun uniffi_tunar_core_checksum_func_list_wind_variants(
-): Short
-fun uniffi_tunar_core_checksum_func_midi_to_freq(
-): Short
-fun uniffi_tunar_core_checksum_func_solfege_for_midi(
-): Short
-fun uniffi_tunar_core_checksum_func_wind_fingering_chart(
-): Short
-fun uniffi_tunar_core_checksum_method_metronome_is_running(
-): Short
-fun uniffi_tunar_core_checksum_method_metronome_render(
-): Short
-fun uniffi_tunar_core_checksum_method_metronome_set_accents(
-): Short
-fun uniffi_tunar_core_checksum_method_metronome_set_bpm(
-): Short
-fun uniffi_tunar_core_checksum_method_metronome_set_click_samples(
-): Short
-fun uniffi_tunar_core_checksum_method_metronome_set_time_signature(
-): Short
-fun uniffi_tunar_core_checksum_method_metronome_start(
-): Short
-fun uniffi_tunar_core_checksum_method_metronome_stop(
-): Short
-fun uniffi_tunar_core_checksum_method_metronome_tap(
-): Short
-fun uniffi_tunar_core_checksum_method_practicesession_add_snapshot(
-): Short
-fun uniffi_tunar_core_checksum_method_practicesession_clear(
-): Short
-fun uniffi_tunar_core_checksum_method_practicesession_comparison(
-): Short
-fun uniffi_tunar_core_checksum_method_practicesession_config(
-): Short
-fun uniffi_tunar_core_checksum_method_practicesession_configure(
-): Short
-fun uniffi_tunar_core_checksum_method_practicesession_display_config(
-): Short
-fun uniffi_tunar_core_checksum_method_practicesession_display_point(
-): Short
-fun uniffi_tunar_core_checksum_method_practicesession_export_csv(
-): Short
-fun uniffi_tunar_core_checksum_method_practicesession_export_json(
-): Short
-fun uniffi_tunar_core_checksum_method_practicesession_finish(
-): Short
-fun uniffi_tunar_core_checksum_method_practicesession_import_json(
-): Short
-fun uniffi_tunar_core_checksum_method_practicesession_live_trace(
-): Short
-fun uniffi_tunar_core_checksum_method_practicesession_lock_instrument(
-): Short
-fun uniffi_tunar_core_checksum_method_practicesession_lock_reference(
-): Short
-fun uniffi_tunar_core_checksum_method_practicesession_observe(
-): Short
-fun uniffi_tunar_core_checksum_method_practicesession_pause(
-): Short
-fun uniffi_tunar_core_checksum_method_practicesession_presentation(
-): Short
-fun uniffi_tunar_core_checksum_method_practicesession_read_page(
-): Short
-fun uniffi_tunar_core_checksum_method_practicesession_remove_snapshot(
-): Short
-fun uniffi_tunar_core_checksum_method_practicesession_return_to_live(
-): Short
-fun uniffi_tunar_core_checksum_method_practicesession_select_point(
-): Short
-fun uniffi_tunar_core_checksum_method_practicesession_set_baseline(
-): Short
-fun uniffi_tunar_core_checksum_method_practicesession_set_input_available(
-): Short
-fun uniffi_tunar_core_checksum_method_practicesession_snapshots(
-): Short
-fun uniffi_tunar_core_checksum_method_practicesession_start(
-): Short
-fun uniffi_tunar_core_checksum_method_practicesession_status(
-): Short
-fun uniffi_tunar_core_checksum_method_practicesession_summarize(
-): Short
-fun uniffi_tunar_core_checksum_method_practicesession_target_frequency(
-): Short
-fun uniffi_tunar_core_checksum_method_practicesession_trace_page(
-): Short
-fun uniffi_tunar_core_checksum_method_practicesession_unlock_target(
-): Short
-fun uniffi_tunar_core_checksum_method_tunarengine_analyze(
-): Short
-fun uniffi_tunar_core_checksum_method_tunarengine_analyze_input(
-): Short
-fun uniffi_tunar_core_checksum_method_tunarengine_begin_noise_calibration(
-): Short
-fun uniffi_tunar_core_checksum_method_tunarengine_calibration_status(
-): Short
-fun uniffi_tunar_core_checksum_method_tunarengine_cancel_noise_calibration(
-): Short
-fun uniffi_tunar_core_checksum_method_tunarengine_confirm_noise_environment(
-): Short
-fun uniffi_tunar_core_checksum_method_tunarengine_feed(
-): Short
-fun uniffi_tunar_core_checksum_method_tunarengine_input_policy(
-): Short
-fun uniffi_tunar_core_checksum_method_tunarengine_input_status(
-): Short
-fun uniffi_tunar_core_checksum_method_tunarengine_list_reference_tones(
-): Short
-fun uniffi_tunar_core_checksum_method_tunarengine_presentation_frame(
-): Short
-fun uniffi_tunar_core_checksum_method_tunarengine_reset_input_context(
-): Short
-fun uniffi_tunar_core_checksum_method_tunarengine_set_a4(
-): Short
-fun uniffi_tunar_core_checksum_method_tunarengine_set_input_policy(
-): Short
-fun uniffi_tunar_core_checksum_method_tunarengine_set_noise_gate(
-): Short
-fun uniffi_tunar_core_checksum_method_tunarengine_set_solfege(
-): Short
-fun uniffi_tunar_core_checksum_method_tunarengine_set_temperament(
-): Short
-fun uniffi_tunar_core_checksum_constructor_metronome_new(
-): Short
-fun uniffi_tunar_core_checksum_constructor_practicesession_new(
-): Short
-fun uniffi_tunar_core_checksum_constructor_tunarengine_new(
-): Short
-fun ffi_tunar_core_uniffi_contract_version(
-): Int
+    fun uniffi_tunar_core_checksum_func_cents_between(): Short
 
+    fun uniffi_tunar_core_checksum_func_decode_metronome_presets_json(): Short
+
+    fun uniffi_tunar_core_checksum_func_default_input_policy(): Short
+
+    fun uniffi_tunar_core_checksum_func_default_input_status(): Short
+
+    fun uniffi_tunar_core_checksum_func_default_metronome_presets(): Short
+
+    fun uniffi_tunar_core_checksum_func_encode_metronome_presets_json(): Short
+
+    fun uniffi_tunar_core_checksum_func_evaluate_entitlement(): Short
+
+    fun uniffi_tunar_core_checksum_func_grant_rewarded_trial(): Short
+
+    fun uniffi_tunar_core_checksum_func_is_feature_unlocked(): Short
+
+    fun uniffi_tunar_core_checksum_func_is_metronome_sound_pro(): Short
+
+    fun uniffi_tunar_core_checksum_func_is_string_tuning_pro(): Short
+
+    fun uniffi_tunar_core_checksum_func_is_wind_variant_pro(): Short
+
+    fun uniffi_tunar_core_checksum_func_list_instruments(): Short
+
+    fun uniffi_tunar_core_checksum_func_list_interval_references(): Short
+
+    fun uniffi_tunar_core_checksum_func_list_pro_features(): Short
+
+    fun uniffi_tunar_core_checksum_func_list_tool_tones(): Short
+
+    fun uniffi_tunar_core_checksum_func_list_tunings(): Short
+
+    fun uniffi_tunar_core_checksum_func_list_wind_variants(): Short
+
+    fun uniffi_tunar_core_checksum_func_midi_to_freq(): Short
+
+    fun uniffi_tunar_core_checksum_func_reference_tone_profile(): Short
+
+    fun uniffi_tunar_core_checksum_func_solfege_for_midi(): Short
+
+    fun uniffi_tunar_core_checksum_func_validate_metronome_preset(): Short
+
+    fun uniffi_tunar_core_checksum_func_wind_fingering_chart(): Short
+
+    fun uniffi_tunar_core_checksum_method_metronome_is_running(): Short
+
+    fun uniffi_tunar_core_checksum_method_metronome_render(): Short
+
+    fun uniffi_tunar_core_checksum_method_metronome_set_accents(): Short
+
+    fun uniffi_tunar_core_checksum_method_metronome_set_bpm(): Short
+
+    fun uniffi_tunar_core_checksum_method_metronome_set_click_samples(): Short
+
+    fun uniffi_tunar_core_checksum_method_metronome_set_time_signature(): Short
+
+    fun uniffi_tunar_core_checksum_method_metronome_start(): Short
+
+    fun uniffi_tunar_core_checksum_method_metronome_stop(): Short
+
+    fun uniffi_tunar_core_checksum_method_metronome_tap(): Short
+
+    fun uniffi_tunar_core_checksum_method_practicesession_add_snapshot(): Short
+
+    fun uniffi_tunar_core_checksum_method_practicesession_clear(): Short
+
+    fun uniffi_tunar_core_checksum_method_practicesession_comparison(): Short
+
+    fun uniffi_tunar_core_checksum_method_practicesession_config(): Short
+
+    fun uniffi_tunar_core_checksum_method_practicesession_configure(): Short
+
+    fun uniffi_tunar_core_checksum_method_practicesession_display_config(): Short
+
+    fun uniffi_tunar_core_checksum_method_practicesession_display_point(): Short
+
+    fun uniffi_tunar_core_checksum_method_practicesession_export_csv(): Short
+
+    fun uniffi_tunar_core_checksum_method_practicesession_export_json(): Short
+
+    fun uniffi_tunar_core_checksum_method_practicesession_finish(): Short
+
+    fun uniffi_tunar_core_checksum_method_practicesession_import_json(): Short
+
+    fun uniffi_tunar_core_checksum_method_practicesession_live_trace(): Short
+
+    fun uniffi_tunar_core_checksum_method_practicesession_lock_instrument(): Short
+
+    fun uniffi_tunar_core_checksum_method_practicesession_lock_reference(): Short
+
+    fun uniffi_tunar_core_checksum_method_practicesession_observe(): Short
+
+    fun uniffi_tunar_core_checksum_method_practicesession_pause(): Short
+
+    fun uniffi_tunar_core_checksum_method_practicesession_presentation(): Short
+
+    fun uniffi_tunar_core_checksum_method_practicesession_read_page(): Short
+
+    fun uniffi_tunar_core_checksum_method_practicesession_remove_snapshot(): Short
+
+    fun uniffi_tunar_core_checksum_method_practicesession_return_to_live(): Short
+
+    fun uniffi_tunar_core_checksum_method_practicesession_select_point(): Short
+
+    fun uniffi_tunar_core_checksum_method_practicesession_set_baseline(): Short
+
+    fun uniffi_tunar_core_checksum_method_practicesession_set_input_available(): Short
+
+    fun uniffi_tunar_core_checksum_method_practicesession_snapshots(): Short
+
+    fun uniffi_tunar_core_checksum_method_practicesession_start(): Short
+
+    fun uniffi_tunar_core_checksum_method_practicesession_status(): Short
+
+    fun uniffi_tunar_core_checksum_method_practicesession_summarize(): Short
+
+    fun uniffi_tunar_core_checksum_method_practicesession_target_frequency(): Short
+
+    fun uniffi_tunar_core_checksum_method_practicesession_trace_page(): Short
+
+    fun uniffi_tunar_core_checksum_method_practicesession_unlock_target(): Short
+
+    fun uniffi_tunar_core_checksum_method_tunarengine_analyze(): Short
+
+    fun uniffi_tunar_core_checksum_method_tunarengine_analyze_input(): Short
+
+    fun uniffi_tunar_core_checksum_method_tunarengine_begin_noise_calibration(): Short
+
+    fun uniffi_tunar_core_checksum_method_tunarengine_calibration_status(): Short
+
+    fun uniffi_tunar_core_checksum_method_tunarengine_cancel_noise_calibration(): Short
+
+    fun uniffi_tunar_core_checksum_method_tunarengine_confirm_noise_environment(): Short
+
+    fun uniffi_tunar_core_checksum_method_tunarengine_feed(): Short
+
+    fun uniffi_tunar_core_checksum_method_tunarengine_input_policy(): Short
+
+    fun uniffi_tunar_core_checksum_method_tunarengine_input_status(): Short
+
+    fun uniffi_tunar_core_checksum_method_tunarengine_list_reference_tones(): Short
+
+    fun uniffi_tunar_core_checksum_method_tunarengine_presentation_frame(): Short
+
+    fun uniffi_tunar_core_checksum_method_tunarengine_reset_input_context(): Short
+
+    fun uniffi_tunar_core_checksum_method_tunarengine_set_a4(): Short
+
+    fun uniffi_tunar_core_checksum_method_tunarengine_set_input_policy(): Short
+
+    fun uniffi_tunar_core_checksum_method_tunarengine_set_noise_gate(): Short
+
+    fun uniffi_tunar_core_checksum_method_tunarengine_set_solfege(): Short
+
+    fun uniffi_tunar_core_checksum_method_tunarengine_set_temperament(): Short
+
+    fun uniffi_tunar_core_checksum_constructor_metronome_new(): Short
+
+    fun uniffi_tunar_core_checksum_constructor_practicesession_new(): Short
+
+    fun uniffi_tunar_core_checksum_constructor_tunarengine_new(): Short
+
+    fun ffi_tunar_core_uniffi_contract_version(): Int
 }
 
 // A JNA Library to expose the extern-C FFI definitions.
@@ -1059,269 +978,705 @@ internal interface UniffiLib : Library {
     }
 
     // FFI functions
-    fun uniffi_tunar_core_fn_clone_metronome(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
-): Pointer
-fun uniffi_tunar_core_fn_free_metronome(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
-): Unit
-fun uniffi_tunar_core_fn_constructor_metronome_new(`config`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
-): Pointer
-fun uniffi_tunar_core_fn_method_metronome_is_running(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
-): Byte
-fun uniffi_tunar_core_fn_method_metronome_render(`ptr`: Pointer,`frames`: Int,uniffi_out_err: UniffiRustCallStatus,
-): RustBuffer.ByValue
-fun uniffi_tunar_core_fn_method_metronome_set_accents(`ptr`: Pointer,`accents`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
-): Unit
-fun uniffi_tunar_core_fn_method_metronome_set_bpm(`ptr`: Pointer,`bpm`: Double,uniffi_out_err: UniffiRustCallStatus,
-): Unit
-fun uniffi_tunar_core_fn_method_metronome_set_click_samples(`ptr`: Pointer,`accent`: RustBuffer.ByValue,`normal`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
-): Unit
-fun uniffi_tunar_core_fn_method_metronome_set_time_signature(`ptr`: Pointer,`beats`: Byte,`unit`: Byte,uniffi_out_err: UniffiRustCallStatus,
-): Unit
-fun uniffi_tunar_core_fn_method_metronome_start(`ptr`: Pointer,`atSample`: Long,uniffi_out_err: UniffiRustCallStatus,
-): Unit
-fun uniffi_tunar_core_fn_method_metronome_stop(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
-): Unit
-fun uniffi_tunar_core_fn_method_metronome_tap(`ptr`: Pointer,`timestampSamples`: Long,uniffi_out_err: UniffiRustCallStatus,
-): Double
-fun uniffi_tunar_core_fn_clone_practicesession(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
-): Pointer
-fun uniffi_tunar_core_fn_free_practicesession(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
-): Unit
-fun uniffi_tunar_core_fn_constructor_practicesession_new(uniffi_out_err: UniffiRustCallStatus,
-): Pointer
-fun uniffi_tunar_core_fn_method_practicesession_add_snapshot(`ptr`: Pointer,`name`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
-): RustBuffer.ByValue
-fun uniffi_tunar_core_fn_method_practicesession_clear(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
-): Unit
-fun uniffi_tunar_core_fn_method_practicesession_comparison(`ptr`: Pointer,`normalized`: Byte,`wide`: Byte,uniffi_out_err: UniffiRustCallStatus,
-): RustBuffer.ByValue
-fun uniffi_tunar_core_fn_method_practicesession_config(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
-): RustBuffer.ByValue
-fun uniffi_tunar_core_fn_method_practicesession_configure(`ptr`: Pointer,`config`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
-): Unit
-fun uniffi_tunar_core_fn_method_practicesession_display_config(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
-): RustBuffer.ByValue
-fun uniffi_tunar_core_fn_method_practicesession_display_point(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
-): RustBuffer.ByValue
-fun uniffi_tunar_core_fn_method_practicesession_export_csv(`ptr`: Pointer,`startId`: RustBuffer.ByValue,`endId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
-): RustBuffer.ByValue
-fun uniffi_tunar_core_fn_method_practicesession_export_json(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
-): RustBuffer.ByValue
-fun uniffi_tunar_core_fn_method_practicesession_finish(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
-): Unit
-fun uniffi_tunar_core_fn_method_practicesession_import_json(`ptr`: Pointer,`contents`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
-): Unit
-fun uniffi_tunar_core_fn_method_practicesession_live_trace(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
-): RustBuffer.ByValue
-fun uniffi_tunar_core_fn_method_practicesession_lock_instrument(`ptr`: Pointer,`midi`: Int,`instrumentId`: RustBuffer.ByValue,`variantId`: RustBuffer.ByValue,`fingeringId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
-): Unit
-fun uniffi_tunar_core_fn_method_practicesession_lock_reference(`ptr`: Pointer,`step`: Int,uniffi_out_err: UniffiRustCallStatus,
-): Unit
-fun uniffi_tunar_core_fn_method_practicesession_observe(`ptr`: Pointer,`frame`: RustBuffer.ByValue,`generation`: Long,`a4Hz`: Double,`temperament`: Byte,`referenceActive`: Byte,uniffi_out_err: UniffiRustCallStatus,
-): RustBuffer.ByValue
-fun uniffi_tunar_core_fn_method_practicesession_pause(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
-): Unit
-fun uniffi_tunar_core_fn_method_practicesession_presentation(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
-): RustBuffer.ByValue
-fun uniffi_tunar_core_fn_method_practicesession_read_page(`ptr`: Pointer,`offset`: Int,`limit`: Int,uniffi_out_err: UniffiRustCallStatus,
-): RustBuffer.ByValue
-fun uniffi_tunar_core_fn_method_practicesession_remove_snapshot(`ptr`: Pointer,`id`: Int,uniffi_out_err: UniffiRustCallStatus,
-): Unit
-fun uniffi_tunar_core_fn_method_practicesession_return_to_live(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
-): Unit
-fun uniffi_tunar_core_fn_method_practicesession_select_point(`ptr`: Pointer,`id`: Long,uniffi_out_err: UniffiRustCallStatus,
-): RustBuffer.ByValue
-fun uniffi_tunar_core_fn_method_practicesession_set_baseline(`ptr`: Pointer,`id`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
-): Unit
-fun uniffi_tunar_core_fn_method_practicesession_set_input_available(`ptr`: Pointer,`available`: Byte,uniffi_out_err: UniffiRustCallStatus,
-): Unit
-fun uniffi_tunar_core_fn_method_practicesession_snapshots(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
-): RustBuffer.ByValue
-fun uniffi_tunar_core_fn_method_practicesession_start(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
-): Unit
-fun uniffi_tunar_core_fn_method_practicesession_status(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
-): RustBuffer.ByValue
-fun uniffi_tunar_core_fn_method_practicesession_summarize(`ptr`: Pointer,`startId`: Long,`endId`: Long,uniffi_out_err: UniffiRustCallStatus,
-): RustBuffer.ByValue
-fun uniffi_tunar_core_fn_method_practicesession_target_frequency(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
-): RustBuffer.ByValue
-fun uniffi_tunar_core_fn_method_practicesession_trace_page(`ptr`: Pointer,`offset`: Int,`limit`: Int,uniffi_out_err: UniffiRustCallStatus,
-): RustBuffer.ByValue
-fun uniffi_tunar_core_fn_method_practicesession_unlock_target(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
-): Unit
-fun uniffi_tunar_core_fn_clone_tunarengine(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
-): Pointer
-fun uniffi_tunar_core_fn_free_tunarengine(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
-): Unit
-fun uniffi_tunar_core_fn_constructor_tunarengine_new(`config`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
-): Pointer
-fun uniffi_tunar_core_fn_method_tunarengine_analyze(`ptr`: Pointer,`pcm`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
-): RustBuffer.ByValue
-fun uniffi_tunar_core_fn_method_tunarengine_analyze_input(`ptr`: Pointer,`pcm`: RustBuffer.ByValue,`context`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
-): RustBuffer.ByValue
-fun uniffi_tunar_core_fn_method_tunarengine_begin_noise_calibration(`ptr`: Pointer,`outputActive`: Byte,uniffi_out_err: UniffiRustCallStatus,
-): Unit
-fun uniffi_tunar_core_fn_method_tunarengine_calibration_status(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
-): RustBuffer.ByValue
-fun uniffi_tunar_core_fn_method_tunarengine_cancel_noise_calibration(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
-): Unit
-fun uniffi_tunar_core_fn_method_tunarengine_confirm_noise_environment(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
-): Unit
-fun uniffi_tunar_core_fn_method_tunarengine_feed(`ptr`: Pointer,`pcm`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
-): RustBuffer.ByValue
-fun uniffi_tunar_core_fn_method_tunarengine_input_policy(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
-): RustBuffer.ByValue
-fun uniffi_tunar_core_fn_method_tunarengine_input_status(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
-): RustBuffer.ByValue
-fun uniffi_tunar_core_fn_method_tunarengine_list_reference_tones(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
-): RustBuffer.ByValue
-fun uniffi_tunar_core_fn_method_tunarengine_presentation_frame(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
-): RustBuffer.ByValue
-fun uniffi_tunar_core_fn_method_tunarengine_reset_input_context(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
-): Unit
-fun uniffi_tunar_core_fn_method_tunarengine_set_a4(`ptr`: Pointer,`hz`: Double,uniffi_out_err: UniffiRustCallStatus,
-): Unit
-fun uniffi_tunar_core_fn_method_tunarengine_set_input_policy(`ptr`: Pointer,`policy`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
-): Unit
-fun uniffi_tunar_core_fn_method_tunarengine_set_noise_gate(`ptr`: Pointer,`dbfs`: Float,uniffi_out_err: UniffiRustCallStatus,
-): Unit
-fun uniffi_tunar_core_fn_method_tunarengine_set_solfege(`ptr`: Pointer,`system`: RustBuffer.ByValue,`key`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
-): Unit
-fun uniffi_tunar_core_fn_method_tunarengine_set_temperament(`ptr`: Pointer,`divisions`: Byte,uniffi_out_err: UniffiRustCallStatus,
-): Unit
-fun uniffi_tunar_core_fn_func_cents_between(`freqHz`: Double,`targetHz`: Double,uniffi_out_err: UniffiRustCallStatus,
-): RustBuffer.ByValue
-fun uniffi_tunar_core_fn_func_default_input_policy(uniffi_out_err: UniffiRustCallStatus,
-): RustBuffer.ByValue
-fun uniffi_tunar_core_fn_func_default_input_status(uniffi_out_err: UniffiRustCallStatus,
-): RustBuffer.ByValue
-fun uniffi_tunar_core_fn_func_list_instruments(uniffi_out_err: UniffiRustCallStatus,
-): RustBuffer.ByValue
-fun uniffi_tunar_core_fn_func_list_tool_tones(uniffi_out_err: UniffiRustCallStatus,
-): RustBuffer.ByValue
-fun uniffi_tunar_core_fn_func_list_tunings(`instrumentId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
-): RustBuffer.ByValue
-fun uniffi_tunar_core_fn_func_list_wind_variants(`instrumentId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
-): RustBuffer.ByValue
-fun uniffi_tunar_core_fn_func_midi_to_freq(`midi`: Int,`a4Hz`: Double,uniffi_out_err: UniffiRustCallStatus,
-): Double
-fun uniffi_tunar_core_fn_func_solfege_for_midi(`system`: RustBuffer.ByValue,`key`: RustBuffer.ByValue,`midi`: Int,uniffi_out_err: UniffiRustCallStatus,
-): RustBuffer.ByValue
-fun uniffi_tunar_core_fn_func_wind_fingering_chart(`variantId`: RustBuffer.ByValue,`tongyinDegree`: Byte,`scope`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
-): RustBuffer.ByValue
-fun ffi_tunar_core_rustbuffer_alloc(`size`: Long,uniffi_out_err: UniffiRustCallStatus,
-): RustBuffer.ByValue
-fun ffi_tunar_core_rustbuffer_from_bytes(`bytes`: ForeignBytes.ByValue,uniffi_out_err: UniffiRustCallStatus,
-): RustBuffer.ByValue
-fun ffi_tunar_core_rustbuffer_free(`buf`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
-): Unit
-fun ffi_tunar_core_rustbuffer_reserve(`buf`: RustBuffer.ByValue,`additional`: Long,uniffi_out_err: UniffiRustCallStatus,
-): RustBuffer.ByValue
-fun ffi_tunar_core_rust_future_poll_u8(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
-): Unit
-fun ffi_tunar_core_rust_future_cancel_u8(`handle`: Long,
-): Unit
-fun ffi_tunar_core_rust_future_free_u8(`handle`: Long,
-): Unit
-fun ffi_tunar_core_rust_future_complete_u8(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
-): Byte
-fun ffi_tunar_core_rust_future_poll_i8(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
-): Unit
-fun ffi_tunar_core_rust_future_cancel_i8(`handle`: Long,
-): Unit
-fun ffi_tunar_core_rust_future_free_i8(`handle`: Long,
-): Unit
-fun ffi_tunar_core_rust_future_complete_i8(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
-): Byte
-fun ffi_tunar_core_rust_future_poll_u16(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
-): Unit
-fun ffi_tunar_core_rust_future_cancel_u16(`handle`: Long,
-): Unit
-fun ffi_tunar_core_rust_future_free_u16(`handle`: Long,
-): Unit
-fun ffi_tunar_core_rust_future_complete_u16(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
-): Short
-fun ffi_tunar_core_rust_future_poll_i16(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
-): Unit
-fun ffi_tunar_core_rust_future_cancel_i16(`handle`: Long,
-): Unit
-fun ffi_tunar_core_rust_future_free_i16(`handle`: Long,
-): Unit
-fun ffi_tunar_core_rust_future_complete_i16(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
-): Short
-fun ffi_tunar_core_rust_future_poll_u32(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
-): Unit
-fun ffi_tunar_core_rust_future_cancel_u32(`handle`: Long,
-): Unit
-fun ffi_tunar_core_rust_future_free_u32(`handle`: Long,
-): Unit
-fun ffi_tunar_core_rust_future_complete_u32(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
-): Int
-fun ffi_tunar_core_rust_future_poll_i32(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
-): Unit
-fun ffi_tunar_core_rust_future_cancel_i32(`handle`: Long,
-): Unit
-fun ffi_tunar_core_rust_future_free_i32(`handle`: Long,
-): Unit
-fun ffi_tunar_core_rust_future_complete_i32(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
-): Int
-fun ffi_tunar_core_rust_future_poll_u64(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
-): Unit
-fun ffi_tunar_core_rust_future_cancel_u64(`handle`: Long,
-): Unit
-fun ffi_tunar_core_rust_future_free_u64(`handle`: Long,
-): Unit
-fun ffi_tunar_core_rust_future_complete_u64(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
-): Long
-fun ffi_tunar_core_rust_future_poll_i64(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
-): Unit
-fun ffi_tunar_core_rust_future_cancel_i64(`handle`: Long,
-): Unit
-fun ffi_tunar_core_rust_future_free_i64(`handle`: Long,
-): Unit
-fun ffi_tunar_core_rust_future_complete_i64(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
-): Long
-fun ffi_tunar_core_rust_future_poll_f32(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
-): Unit
-fun ffi_tunar_core_rust_future_cancel_f32(`handle`: Long,
-): Unit
-fun ffi_tunar_core_rust_future_free_f32(`handle`: Long,
-): Unit
-fun ffi_tunar_core_rust_future_complete_f32(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
-): Float
-fun ffi_tunar_core_rust_future_poll_f64(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
-): Unit
-fun ffi_tunar_core_rust_future_cancel_f64(`handle`: Long,
-): Unit
-fun ffi_tunar_core_rust_future_free_f64(`handle`: Long,
-): Unit
-fun ffi_tunar_core_rust_future_complete_f64(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
-): Double
-fun ffi_tunar_core_rust_future_poll_pointer(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
-): Unit
-fun ffi_tunar_core_rust_future_cancel_pointer(`handle`: Long,
-): Unit
-fun ffi_tunar_core_rust_future_free_pointer(`handle`: Long,
-): Unit
-fun ffi_tunar_core_rust_future_complete_pointer(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
-): Pointer
-fun ffi_tunar_core_rust_future_poll_rust_buffer(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
-): Unit
-fun ffi_tunar_core_rust_future_cancel_rust_buffer(`handle`: Long,
-): Unit
-fun ffi_tunar_core_rust_future_free_rust_buffer(`handle`: Long,
-): Unit
-fun ffi_tunar_core_rust_future_complete_rust_buffer(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
-): RustBuffer.ByValue
-fun ffi_tunar_core_rust_future_poll_void(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
-): Unit
-fun ffi_tunar_core_rust_future_cancel_void(`handle`: Long,
-): Unit
-fun ffi_tunar_core_rust_future_free_void(`handle`: Long,
-): Unit
-fun ffi_tunar_core_rust_future_complete_void(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
-): Unit
+    fun uniffi_tunar_core_fn_clone_metronome(
+        `ptr`: Pointer,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Pointer
 
+    fun uniffi_tunar_core_fn_free_metronome(
+        `ptr`: Pointer,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+
+    fun uniffi_tunar_core_fn_constructor_metronome_new(
+        `config`: RustBuffer.ByValue,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Pointer
+
+    fun uniffi_tunar_core_fn_method_metronome_is_running(
+        `ptr`: Pointer,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Byte
+
+    fun uniffi_tunar_core_fn_method_metronome_render(
+        `ptr`: Pointer,
+        `frames`: Int,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+
+    fun uniffi_tunar_core_fn_method_metronome_set_accents(
+        `ptr`: Pointer,
+        `accents`: RustBuffer.ByValue,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+
+    fun uniffi_tunar_core_fn_method_metronome_set_bpm(
+        `ptr`: Pointer,
+        `bpm`: Double,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+
+    fun uniffi_tunar_core_fn_method_metronome_set_click_samples(
+        `ptr`: Pointer,
+        `accent`: RustBuffer.ByValue,
+        `normal`: RustBuffer.ByValue,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+
+    fun uniffi_tunar_core_fn_method_metronome_set_time_signature(
+        `ptr`: Pointer,
+        `beats`: Byte,
+        `unit`: Byte,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+
+    fun uniffi_tunar_core_fn_method_metronome_start(
+        `ptr`: Pointer,
+        `atSample`: Long,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+
+    fun uniffi_tunar_core_fn_method_metronome_stop(
+        `ptr`: Pointer,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+
+    fun uniffi_tunar_core_fn_method_metronome_tap(
+        `ptr`: Pointer,
+        `timestampSamples`: Long,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Double
+
+    fun uniffi_tunar_core_fn_clone_practicesession(
+        `ptr`: Pointer,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Pointer
+
+    fun uniffi_tunar_core_fn_free_practicesession(
+        `ptr`: Pointer,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+
+    fun uniffi_tunar_core_fn_constructor_practicesession_new(uniffi_out_err: UniffiRustCallStatus): Pointer
+
+    fun uniffi_tunar_core_fn_method_practicesession_add_snapshot(
+        `ptr`: Pointer,
+        `name`: RustBuffer.ByValue,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+
+    fun uniffi_tunar_core_fn_method_practicesession_clear(
+        `ptr`: Pointer,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+
+    fun uniffi_tunar_core_fn_method_practicesession_comparison(
+        `ptr`: Pointer,
+        `normalized`: Byte,
+        `wide`: Byte,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+
+    fun uniffi_tunar_core_fn_method_practicesession_config(
+        `ptr`: Pointer,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+
+    fun uniffi_tunar_core_fn_method_practicesession_configure(
+        `ptr`: Pointer,
+        `config`: RustBuffer.ByValue,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+
+    fun uniffi_tunar_core_fn_method_practicesession_display_config(
+        `ptr`: Pointer,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+
+    fun uniffi_tunar_core_fn_method_practicesession_display_point(
+        `ptr`: Pointer,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+
+    fun uniffi_tunar_core_fn_method_practicesession_export_csv(
+        `ptr`: Pointer,
+        `startId`: RustBuffer.ByValue,
+        `endId`: RustBuffer.ByValue,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+
+    fun uniffi_tunar_core_fn_method_practicesession_export_json(
+        `ptr`: Pointer,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+
+    fun uniffi_tunar_core_fn_method_practicesession_finish(
+        `ptr`: Pointer,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+
+    fun uniffi_tunar_core_fn_method_practicesession_import_json(
+        `ptr`: Pointer,
+        `contents`: RustBuffer.ByValue,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+
+    fun uniffi_tunar_core_fn_method_practicesession_live_trace(
+        `ptr`: Pointer,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+
+    fun uniffi_tunar_core_fn_method_practicesession_lock_instrument(
+        `ptr`: Pointer,
+        `midi`: Int,
+        `instrumentId`: RustBuffer.ByValue,
+        `variantId`: RustBuffer.ByValue,
+        `fingeringId`: RustBuffer.ByValue,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+
+    fun uniffi_tunar_core_fn_method_practicesession_lock_reference(
+        `ptr`: Pointer,
+        `step`: Int,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+
+    fun uniffi_tunar_core_fn_method_practicesession_observe(
+        `ptr`: Pointer,
+        `frame`: RustBuffer.ByValue,
+        `generation`: Long,
+        `a4Hz`: Double,
+        `temperament`: Byte,
+        `referenceActive`: Byte,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+
+    fun uniffi_tunar_core_fn_method_practicesession_pause(
+        `ptr`: Pointer,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+
+    fun uniffi_tunar_core_fn_method_practicesession_presentation(
+        `ptr`: Pointer,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+
+    fun uniffi_tunar_core_fn_method_practicesession_read_page(
+        `ptr`: Pointer,
+        `offset`: Int,
+        `limit`: Int,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+
+    fun uniffi_tunar_core_fn_method_practicesession_remove_snapshot(
+        `ptr`: Pointer,
+        `id`: Int,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+
+    fun uniffi_tunar_core_fn_method_practicesession_return_to_live(
+        `ptr`: Pointer,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+
+    fun uniffi_tunar_core_fn_method_practicesession_select_point(
+        `ptr`: Pointer,
+        `id`: Long,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+
+    fun uniffi_tunar_core_fn_method_practicesession_set_baseline(
+        `ptr`: Pointer,
+        `id`: RustBuffer.ByValue,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+
+    fun uniffi_tunar_core_fn_method_practicesession_set_input_available(
+        `ptr`: Pointer,
+        `available`: Byte,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+
+    fun uniffi_tunar_core_fn_method_practicesession_snapshots(
+        `ptr`: Pointer,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+
+    fun uniffi_tunar_core_fn_method_practicesession_start(
+        `ptr`: Pointer,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+
+    fun uniffi_tunar_core_fn_method_practicesession_status(
+        `ptr`: Pointer,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+
+    fun uniffi_tunar_core_fn_method_practicesession_summarize(
+        `ptr`: Pointer,
+        `startId`: Long,
+        `endId`: Long,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+
+    fun uniffi_tunar_core_fn_method_practicesession_target_frequency(
+        `ptr`: Pointer,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+
+    fun uniffi_tunar_core_fn_method_practicesession_trace_page(
+        `ptr`: Pointer,
+        `offset`: Int,
+        `limit`: Int,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+
+    fun uniffi_tunar_core_fn_method_practicesession_unlock_target(
+        `ptr`: Pointer,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+
+    fun uniffi_tunar_core_fn_clone_tunarengine(
+        `ptr`: Pointer,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Pointer
+
+    fun uniffi_tunar_core_fn_free_tunarengine(
+        `ptr`: Pointer,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+
+    fun uniffi_tunar_core_fn_constructor_tunarengine_new(
+        `config`: RustBuffer.ByValue,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Pointer
+
+    fun uniffi_tunar_core_fn_method_tunarengine_analyze(
+        `ptr`: Pointer,
+        `pcm`: RustBuffer.ByValue,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+
+    fun uniffi_tunar_core_fn_method_tunarengine_analyze_input(
+        `ptr`: Pointer,
+        `pcm`: RustBuffer.ByValue,
+        `context`: RustBuffer.ByValue,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+
+    fun uniffi_tunar_core_fn_method_tunarengine_begin_noise_calibration(
+        `ptr`: Pointer,
+        `outputActive`: Byte,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+
+    fun uniffi_tunar_core_fn_method_tunarengine_calibration_status(
+        `ptr`: Pointer,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+
+    fun uniffi_tunar_core_fn_method_tunarengine_cancel_noise_calibration(
+        `ptr`: Pointer,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+
+    fun uniffi_tunar_core_fn_method_tunarengine_confirm_noise_environment(
+        `ptr`: Pointer,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+
+    fun uniffi_tunar_core_fn_method_tunarengine_feed(
+        `ptr`: Pointer,
+        `pcm`: RustBuffer.ByValue,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+
+    fun uniffi_tunar_core_fn_method_tunarengine_input_policy(
+        `ptr`: Pointer,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+
+    fun uniffi_tunar_core_fn_method_tunarengine_input_status(
+        `ptr`: Pointer,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+
+    fun uniffi_tunar_core_fn_method_tunarengine_list_reference_tones(
+        `ptr`: Pointer,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+
+    fun uniffi_tunar_core_fn_method_tunarengine_presentation_frame(
+        `ptr`: Pointer,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+
+    fun uniffi_tunar_core_fn_method_tunarengine_reset_input_context(
+        `ptr`: Pointer,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+
+    fun uniffi_tunar_core_fn_method_tunarengine_set_a4(
+        `ptr`: Pointer,
+        `hz`: Double,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+
+    fun uniffi_tunar_core_fn_method_tunarengine_set_input_policy(
+        `ptr`: Pointer,
+        `policy`: RustBuffer.ByValue,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+
+    fun uniffi_tunar_core_fn_method_tunarengine_set_noise_gate(
+        `ptr`: Pointer,
+        `dbfs`: Float,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+
+    fun uniffi_tunar_core_fn_method_tunarengine_set_solfege(
+        `ptr`: Pointer,
+        `system`: RustBuffer.ByValue,
+        `key`: RustBuffer.ByValue,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+
+    fun uniffi_tunar_core_fn_method_tunarengine_set_temperament(
+        `ptr`: Pointer,
+        `divisions`: Byte,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+
+    fun uniffi_tunar_core_fn_func_cents_between(
+        `freqHz`: Double,
+        `targetHz`: Double,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+
+    fun uniffi_tunar_core_fn_func_decode_metronome_presets_json(
+        `json`: RustBuffer.ByValue,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+
+    fun uniffi_tunar_core_fn_func_default_input_policy(uniffi_out_err: UniffiRustCallStatus): RustBuffer.ByValue
+
+    fun uniffi_tunar_core_fn_func_default_input_status(uniffi_out_err: UniffiRustCallStatus): RustBuffer.ByValue
+
+    fun uniffi_tunar_core_fn_func_default_metronome_presets(uniffi_out_err: UniffiRustCallStatus): RustBuffer.ByValue
+
+    fun uniffi_tunar_core_fn_func_encode_metronome_presets_json(
+        `presets`: RustBuffer.ByValue,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+
+    fun uniffi_tunar_core_fn_func_evaluate_entitlement(
+        `lifetimeUnlocked`: Byte,
+        `trialExpiresAtEpochSecs`: RustBuffer.ByValue,
+        `nowEpochSecs`: Long,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+
+    fun uniffi_tunar_core_fn_func_grant_rewarded_trial(
+        `currentExpiresAtEpochSecs`: RustBuffer.ByValue,
+        `nowEpochSecs`: Long,
+        `durationSecs`: Long,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Long
+
+    fun uniffi_tunar_core_fn_func_is_feature_unlocked(
+        `state`: RustBuffer.ByValue,
+        `feature`: RustBuffer.ByValue,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Byte
+
+    fun uniffi_tunar_core_fn_func_is_metronome_sound_pro(
+        `soundId`: RustBuffer.ByValue,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Byte
+
+    fun uniffi_tunar_core_fn_func_is_string_tuning_pro(
+        `instrumentId`: RustBuffer.ByValue,
+        `tuningId`: RustBuffer.ByValue,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Byte
+
+    fun uniffi_tunar_core_fn_func_is_wind_variant_pro(
+        `instrumentId`: RustBuffer.ByValue,
+        `variantId`: RustBuffer.ByValue,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Byte
+
+    fun uniffi_tunar_core_fn_func_list_instruments(uniffi_out_err: UniffiRustCallStatus): RustBuffer.ByValue
+
+    fun uniffi_tunar_core_fn_func_list_interval_references(
+        `rootHz`: Double,
+        `a4Hz`: Double,
+        `ratioSet`: RustBuffer.ByValue,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+
+    fun uniffi_tunar_core_fn_func_list_pro_features(uniffi_out_err: UniffiRustCallStatus): RustBuffer.ByValue
+
+    fun uniffi_tunar_core_fn_func_list_tool_tones(uniffi_out_err: UniffiRustCallStatus): RustBuffer.ByValue
+
+    fun uniffi_tunar_core_fn_func_list_tunings(
+        `instrumentId`: RustBuffer.ByValue,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+
+    fun uniffi_tunar_core_fn_func_list_wind_variants(
+        `instrumentId`: RustBuffer.ByValue,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+
+    fun uniffi_tunar_core_fn_func_midi_to_freq(
+        `midi`: Int,
+        `a4Hz`: Double,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Double
+
+    fun uniffi_tunar_core_fn_func_reference_tone_profile(
+        `frequencyHz`: Double,
+        `sampleRate`: Double,
+        `timbre`: RustBuffer.ByValue,
+        `volume`: Float,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+
+    fun uniffi_tunar_core_fn_func_solfege_for_midi(
+        `system`: RustBuffer.ByValue,
+        `key`: RustBuffer.ByValue,
+        `midi`: Int,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+
+    fun uniffi_tunar_core_fn_func_validate_metronome_preset(
+        `preset`: RustBuffer.ByValue,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+
+    fun uniffi_tunar_core_fn_func_wind_fingering_chart(
+        `variantId`: RustBuffer.ByValue,
+        `tongyinDegree`: Byte,
+        `scope`: RustBuffer.ByValue,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+
+    fun ffi_tunar_core_rustbuffer_alloc(
+        `size`: Long,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+
+    fun ffi_tunar_core_rustbuffer_from_bytes(
+        `bytes`: ForeignBytes.ByValue,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+
+    fun ffi_tunar_core_rustbuffer_free(
+        `buf`: RustBuffer.ByValue,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+
+    fun ffi_tunar_core_rustbuffer_reserve(
+        `buf`: RustBuffer.ByValue,
+        `additional`: Long,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+
+    fun ffi_tunar_core_rust_future_poll_u8(
+        `handle`: Long,
+        `callback`: UniffiRustFutureContinuationCallback,
+        `callbackData`: Long,
+    ): Unit
+
+    fun ffi_tunar_core_rust_future_cancel_u8(`handle`: Long): Unit
+
+    fun ffi_tunar_core_rust_future_free_u8(`handle`: Long): Unit
+
+    fun ffi_tunar_core_rust_future_complete_u8(
+        `handle`: Long,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Byte
+
+    fun ffi_tunar_core_rust_future_poll_i8(
+        `handle`: Long,
+        `callback`: UniffiRustFutureContinuationCallback,
+        `callbackData`: Long,
+    ): Unit
+
+    fun ffi_tunar_core_rust_future_cancel_i8(`handle`: Long): Unit
+
+    fun ffi_tunar_core_rust_future_free_i8(`handle`: Long): Unit
+
+    fun ffi_tunar_core_rust_future_complete_i8(
+        `handle`: Long,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Byte
+
+    fun ffi_tunar_core_rust_future_poll_u16(
+        `handle`: Long,
+        `callback`: UniffiRustFutureContinuationCallback,
+        `callbackData`: Long,
+    ): Unit
+
+    fun ffi_tunar_core_rust_future_cancel_u16(`handle`: Long): Unit
+
+    fun ffi_tunar_core_rust_future_free_u16(`handle`: Long): Unit
+
+    fun ffi_tunar_core_rust_future_complete_u16(
+        `handle`: Long,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Short
+
+    fun ffi_tunar_core_rust_future_poll_i16(
+        `handle`: Long,
+        `callback`: UniffiRustFutureContinuationCallback,
+        `callbackData`: Long,
+    ): Unit
+
+    fun ffi_tunar_core_rust_future_cancel_i16(`handle`: Long): Unit
+
+    fun ffi_tunar_core_rust_future_free_i16(`handle`: Long): Unit
+
+    fun ffi_tunar_core_rust_future_complete_i16(
+        `handle`: Long,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Short
+
+    fun ffi_tunar_core_rust_future_poll_u32(
+        `handle`: Long,
+        `callback`: UniffiRustFutureContinuationCallback,
+        `callbackData`: Long,
+    ): Unit
+
+    fun ffi_tunar_core_rust_future_cancel_u32(`handle`: Long): Unit
+
+    fun ffi_tunar_core_rust_future_free_u32(`handle`: Long): Unit
+
+    fun ffi_tunar_core_rust_future_complete_u32(
+        `handle`: Long,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Int
+
+    fun ffi_tunar_core_rust_future_poll_i32(
+        `handle`: Long,
+        `callback`: UniffiRustFutureContinuationCallback,
+        `callbackData`: Long,
+    ): Unit
+
+    fun ffi_tunar_core_rust_future_cancel_i32(`handle`: Long): Unit
+
+    fun ffi_tunar_core_rust_future_free_i32(`handle`: Long): Unit
+
+    fun ffi_tunar_core_rust_future_complete_i32(
+        `handle`: Long,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Int
+
+    fun ffi_tunar_core_rust_future_poll_u64(
+        `handle`: Long,
+        `callback`: UniffiRustFutureContinuationCallback,
+        `callbackData`: Long,
+    ): Unit
+
+    fun ffi_tunar_core_rust_future_cancel_u64(`handle`: Long): Unit
+
+    fun ffi_tunar_core_rust_future_free_u64(`handle`: Long): Unit
+
+    fun ffi_tunar_core_rust_future_complete_u64(
+        `handle`: Long,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Long
+
+    fun ffi_tunar_core_rust_future_poll_i64(
+        `handle`: Long,
+        `callback`: UniffiRustFutureContinuationCallback,
+        `callbackData`: Long,
+    ): Unit
+
+    fun ffi_tunar_core_rust_future_cancel_i64(`handle`: Long): Unit
+
+    fun ffi_tunar_core_rust_future_free_i64(`handle`: Long): Unit
+
+    fun ffi_tunar_core_rust_future_complete_i64(
+        `handle`: Long,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Long
+
+    fun ffi_tunar_core_rust_future_poll_f32(
+        `handle`: Long,
+        `callback`: UniffiRustFutureContinuationCallback,
+        `callbackData`: Long,
+    ): Unit
+
+    fun ffi_tunar_core_rust_future_cancel_f32(`handle`: Long): Unit
+
+    fun ffi_tunar_core_rust_future_free_f32(`handle`: Long): Unit
+
+    fun ffi_tunar_core_rust_future_complete_f32(
+        `handle`: Long,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Float
+
+    fun ffi_tunar_core_rust_future_poll_f64(
+        `handle`: Long,
+        `callback`: UniffiRustFutureContinuationCallback,
+        `callbackData`: Long,
+    ): Unit
+
+    fun ffi_tunar_core_rust_future_cancel_f64(`handle`: Long): Unit
+
+    fun ffi_tunar_core_rust_future_free_f64(`handle`: Long): Unit
+
+    fun ffi_tunar_core_rust_future_complete_f64(
+        `handle`: Long,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Double
+
+    fun ffi_tunar_core_rust_future_poll_pointer(
+        `handle`: Long,
+        `callback`: UniffiRustFutureContinuationCallback,
+        `callbackData`: Long,
+    ): Unit
+
+    fun ffi_tunar_core_rust_future_cancel_pointer(`handle`: Long): Unit
+
+    fun ffi_tunar_core_rust_future_free_pointer(`handle`: Long): Unit
+
+    fun ffi_tunar_core_rust_future_complete_pointer(
+        `handle`: Long,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Pointer
+
+    fun ffi_tunar_core_rust_future_poll_rust_buffer(
+        `handle`: Long,
+        `callback`: UniffiRustFutureContinuationCallback,
+        `callbackData`: Long,
+    ): Unit
+
+    fun ffi_tunar_core_rust_future_cancel_rust_buffer(`handle`: Long): Unit
+
+    fun ffi_tunar_core_rust_future_free_rust_buffer(`handle`: Long): Unit
+
+    fun ffi_tunar_core_rust_future_complete_rust_buffer(
+        `handle`: Long,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+
+    fun ffi_tunar_core_rust_future_poll_void(
+        `handle`: Long,
+        `callback`: UniffiRustFutureContinuationCallback,
+        `callbackData`: Long,
+    ): Unit
+
+    fun ffi_tunar_core_rust_future_cancel_void(`handle`: Long): Unit
+
+    fun ffi_tunar_core_rust_future_free_void(`handle`: Long): Unit
+
+    fun ffi_tunar_core_rust_future_complete_void(
+        `handle`: Long,
+        uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
 }
 
 private fun uniffiCheckContractApiVersion(lib: IntegrityCheckingUniffiLib) {
@@ -1333,9 +1688,13 @@ private fun uniffiCheckContractApiVersion(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI contract version mismatch: try cleaning and rebuilding your project")
     }
 }
+
 @Suppress("UNUSED_PARAMETER")
 private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_tunar_core_checksum_func_cents_between() != 8851.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_tunar_core_checksum_func_decode_metronome_presets_json() != 32948.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_tunar_core_checksum_func_default_input_policy() != 27653.toShort()) {
@@ -1344,7 +1703,37 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_tunar_core_checksum_func_default_input_status() != 5976.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_tunar_core_checksum_func_default_metronome_presets() != 42638.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_tunar_core_checksum_func_encode_metronome_presets_json() != 32554.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_tunar_core_checksum_func_evaluate_entitlement() != 39317.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_tunar_core_checksum_func_grant_rewarded_trial() != 29519.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_tunar_core_checksum_func_is_feature_unlocked() != 27526.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_tunar_core_checksum_func_is_metronome_sound_pro() != 28693.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_tunar_core_checksum_func_is_string_tuning_pro() != 61441.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_tunar_core_checksum_func_is_wind_variant_pro() != 17031.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_tunar_core_checksum_func_list_instruments() != 56888.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_tunar_core_checksum_func_list_interval_references() != 47641.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_tunar_core_checksum_func_list_pro_features() != 58543.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_tunar_core_checksum_func_list_tool_tones() != 57203.toShort()) {
@@ -1359,7 +1748,13 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_tunar_core_checksum_func_midi_to_freq() != 26088.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_tunar_core_checksum_func_reference_tone_profile() != 367.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_tunar_core_checksum_func_solfege_for_midi() != 52856.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_tunar_core_checksum_func_validate_metronome_preset() != 56549.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_tunar_core_checksum_func_wind_fingering_chart() != 51897.toShort()) {
@@ -1555,7 +1950,6 @@ public fun uniffiEnsureInitialized() {
 
 // Public interface members begin here.
 
-
 // Interface implemented by anything that can contain an object reference.
 //
 // Such types expose a `destroy()` method that must be called to cleanly
@@ -1566,11 +1960,15 @@ public fun uniffiEnsureInitialized() {
 // helper method to execute a block and destroy the object at the end.
 interface Disposable {
     fun destroy()
+
     companion object {
         fun destroy(vararg args: Any?) {
             for (arg in args) {
                 when (arg) {
-                    is Disposable -> arg.destroy()
+                    is Disposable -> {
+                        arg.destroy()
+                    }
+
                     is ArrayList<*> -> {
                         for (idx in arg.indices) {
                             val element = arg[idx]
@@ -1579,6 +1977,7 @@ interface Disposable {
                             }
                         }
                     }
+
                     is Map<*, *> -> {
                         for (element in arg.values) {
                             if (element is Disposable) {
@@ -1586,6 +1985,7 @@ interface Disposable {
                             }
                         }
                     }
+
                     is Iterable<*> -> {
                         for (element in arg) {
                             if (element is Disposable) {
@@ -1620,6 +2020,7 @@ inline fun <T : Disposable?, R> T.use(block: (T) -> R) =
  * @suppress
  * */
 object NoPointer
+
 /**
  * The cleaner interface for Object finalization code to run.
  * This is the entry point to any implementation that we're using.
@@ -1635,17 +2036,24 @@ interface UniffiCleaner {
         fun clean()
     }
 
-    fun register(value: Any, cleanUpTask: Runnable): UniffiCleaner.Cleanable
+    fun register(
+        value: Any,
+        cleanUpTask: Runnable,
+    ): UniffiCleaner.Cleanable
 
     companion object
 }
 
 // The fallback Jna cleaner, which is available for both Android, and the JVM.
 private class UniffiJnaCleaner : UniffiCleaner {
-    private val cleaner = com.sun.jna.internal.Cleaner.getCleaner()
+    private val cleaner =
+        com.sun.jna.internal.Cleaner
+            .getCleaner()
 
-    override fun register(value: Any, cleanUpTask: Runnable): UniffiCleaner.Cleanable =
-        UniffiJnaCleanable(cleaner.register(value, cleanUpTask))
+    override fun register(
+        value: Any,
+        cleanUpTask: Runnable,
+    ): UniffiCleaner.Cleanable = UniffiJnaCleanable(cleaner.register(value, cleanUpTask))
 }
 
 private class UniffiJnaCleanable(
@@ -1653,7 +2061,6 @@ private class UniffiJnaCleanable(
 ) : UniffiCleaner.Cleanable {
     override fun clean() = cleanable.clean()
 }
-
 
 // We decide at uniffi binding generation time whether we were
 // using Android or not.
@@ -1673,14 +2080,18 @@ private fun UniffiCleaner.Companion.create(): UniffiCleaner =
     }
 
 private class JavaLangRefCleaner : UniffiCleaner {
-    val cleaner = java.lang.ref.Cleaner.create()
+    val cleaner =
+        java.lang.ref.Cleaner
+            .create()
 
-    override fun register(value: Any, cleanUpTask: Runnable): UniffiCleaner.Cleanable =
-        JavaLangRefCleanable(cleaner.register(value, cleanUpTask))
+    override fun register(
+        value: Any,
+        cleanUpTask: Runnable,
+    ): UniffiCleaner.Cleanable = JavaLangRefCleanable(cleaner.register(value, cleanUpTask))
 }
 
 private class JavaLangRefCleanable(
-    val cleanable: java.lang.ref.Cleaner.Cleanable
+    val cleanable: java.lang.ref.Cleaner.Cleanable,
 ) : UniffiCleaner.Cleanable {
     override fun clean() = cleanable.clean()
 }
@@ -1688,22 +2099,19 @@ private class JavaLangRefCleanable(
 /**
  * @suppress
  */
-public object FfiConverterUByte: FfiConverter<UByte, Byte> {
-    override fun lift(value: Byte): UByte {
-        return value.toUByte()
-    }
+public object FfiConverterUByte : FfiConverter<UByte, Byte> {
+    override fun lift(value: Byte): UByte = value.toUByte()
 
-    override fun read(buf: ByteBuffer): UByte {
-        return lift(buf.get())
-    }
+    override fun read(buf: ByteBuffer): UByte = lift(buf.get())
 
-    override fun lower(value: UByte): Byte {
-        return value.toByte()
-    }
+    override fun lower(value: UByte): Byte = value.toByte()
 
     override fun allocationSize(value: UByte) = 1UL
 
-    override fun write(value: UByte, buf: ByteBuffer) {
+    override fun write(
+        value: UByte,
+        buf: ByteBuffer,
+    ) {
         buf.put(value.toByte())
     }
 }
@@ -1711,22 +2119,19 @@ public object FfiConverterUByte: FfiConverter<UByte, Byte> {
 /**
  * @suppress
  */
-public object FfiConverterUInt: FfiConverter<UInt, Int> {
-    override fun lift(value: Int): UInt {
-        return value.toUInt()
-    }
+public object FfiConverterUInt : FfiConverter<UInt, Int> {
+    override fun lift(value: Int): UInt = value.toUInt()
 
-    override fun read(buf: ByteBuffer): UInt {
-        return lift(buf.getInt())
-    }
+    override fun read(buf: ByteBuffer): UInt = lift(buf.getInt())
 
-    override fun lower(value: UInt): Int {
-        return value.toInt()
-    }
+    override fun lower(value: UInt): Int = value.toInt()
 
     override fun allocationSize(value: UInt) = 4UL
 
-    override fun write(value: UInt, buf: ByteBuffer) {
+    override fun write(
+        value: UInt,
+        buf: ByteBuffer,
+    ) {
         buf.putInt(value.toInt())
     }
 }
@@ -1734,22 +2139,19 @@ public object FfiConverterUInt: FfiConverter<UInt, Int> {
 /**
  * @suppress
  */
-public object FfiConverterInt: FfiConverter<Int, Int> {
-    override fun lift(value: Int): Int {
-        return value
-    }
+public object FfiConverterInt : FfiConverter<Int, Int> {
+    override fun lift(value: Int): Int = value
 
-    override fun read(buf: ByteBuffer): Int {
-        return buf.getInt()
-    }
+    override fun read(buf: ByteBuffer): Int = buf.getInt()
 
-    override fun lower(value: Int): Int {
-        return value
-    }
+    override fun lower(value: Int): Int = value
 
     override fun allocationSize(value: Int) = 4UL
 
-    override fun write(value: Int, buf: ByteBuffer) {
+    override fun write(
+        value: Int,
+        buf: ByteBuffer,
+    ) {
         buf.putInt(value)
     }
 }
@@ -1757,22 +2159,19 @@ public object FfiConverterInt: FfiConverter<Int, Int> {
 /**
  * @suppress
  */
-public object FfiConverterULong: FfiConverter<ULong, Long> {
-    override fun lift(value: Long): ULong {
-        return value.toULong()
-    }
+public object FfiConverterULong : FfiConverter<ULong, Long> {
+    override fun lift(value: Long): ULong = value.toULong()
 
-    override fun read(buf: ByteBuffer): ULong {
-        return lift(buf.getLong())
-    }
+    override fun read(buf: ByteBuffer): ULong = lift(buf.getLong())
 
-    override fun lower(value: ULong): Long {
-        return value.toLong()
-    }
+    override fun lower(value: ULong): Long = value.toLong()
 
     override fun allocationSize(value: ULong) = 8UL
 
-    override fun write(value: ULong, buf: ByteBuffer) {
+    override fun write(
+        value: ULong,
+        buf: ByteBuffer,
+    ) {
         buf.putLong(value.toLong())
     }
 }
@@ -1780,22 +2179,19 @@ public object FfiConverterULong: FfiConverter<ULong, Long> {
 /**
  * @suppress
  */
-public object FfiConverterFloat: FfiConverter<Float, Float> {
-    override fun lift(value: Float): Float {
-        return value
-    }
+public object FfiConverterFloat : FfiConverter<Float, Float> {
+    override fun lift(value: Float): Float = value
 
-    override fun read(buf: ByteBuffer): Float {
-        return buf.getFloat()
-    }
+    override fun read(buf: ByteBuffer): Float = buf.getFloat()
 
-    override fun lower(value: Float): Float {
-        return value
-    }
+    override fun lower(value: Float): Float = value
 
     override fun allocationSize(value: Float) = 4UL
 
-    override fun write(value: Float, buf: ByteBuffer) {
+    override fun write(
+        value: Float,
+        buf: ByteBuffer,
+    ) {
         buf.putFloat(value)
     }
 }
@@ -1803,22 +2199,19 @@ public object FfiConverterFloat: FfiConverter<Float, Float> {
 /**
  * @suppress
  */
-public object FfiConverterDouble: FfiConverter<Double, Double> {
-    override fun lift(value: Double): Double {
-        return value
-    }
+public object FfiConverterDouble : FfiConverter<Double, Double> {
+    override fun lift(value: Double): Double = value
 
-    override fun read(buf: ByteBuffer): Double {
-        return buf.getDouble()
-    }
+    override fun read(buf: ByteBuffer): Double = buf.getDouble()
 
-    override fun lower(value: Double): Double {
-        return value
-    }
+    override fun lower(value: Double): Double = value
 
     override fun allocationSize(value: Double) = 8UL
 
-    override fun write(value: Double, buf: ByteBuffer) {
+    override fun write(
+        value: Double,
+        buf: ByteBuffer,
+    ) {
         buf.putDouble(value)
     }
 }
@@ -1826,22 +2219,19 @@ public object FfiConverterDouble: FfiConverter<Double, Double> {
 /**
  * @suppress
  */
-public object FfiConverterBoolean: FfiConverter<Boolean, Byte> {
-    override fun lift(value: Byte): Boolean {
-        return value.toInt() != 0
-    }
+public object FfiConverterBoolean : FfiConverter<Boolean, Byte> {
+    override fun lift(value: Byte): Boolean = value.toInt() != 0
 
-    override fun read(buf: ByteBuffer): Boolean {
-        return lift(buf.get())
-    }
+    override fun read(buf: ByteBuffer): Boolean = lift(buf.get())
 
-    override fun lower(value: Boolean): Byte {
-        return if (value) 1.toByte() else 0.toByte()
-    }
+    override fun lower(value: Boolean): Byte = if (value) 1.toByte() else 0.toByte()
 
     override fun allocationSize(value: Boolean) = 1UL
 
-    override fun write(value: Boolean, buf: ByteBuffer) {
+    override fun write(
+        value: Boolean,
+        buf: ByteBuffer,
+    ) {
         buf.put(lower(value))
     }
 }
@@ -1849,7 +2239,7 @@ public object FfiConverterBoolean: FfiConverter<Boolean, Byte> {
 /**
  * @suppress
  */
-public object FfiConverterString: FfiConverter<String, RustBuffer.ByValue> {
+public object FfiConverterString : FfiConverter<String, RustBuffer.ByValue> {
     // Note: we don't inherit from FfiConverterRustBuffer, because we use a
     // special encoding when lowering/lifting.  We can use `RustBuffer.len` to
     // store our length and avoid writing it out to the buffer.
@@ -1896,13 +2286,15 @@ public object FfiConverterString: FfiConverter<String, RustBuffer.ByValue> {
         return sizeForLength + sizeForString
     }
 
-    override fun write(value: String, buf: ByteBuffer) {
+    override fun write(
+        value: String,
+        buf: ByteBuffer,
+    ) {
         val byteBuf = toUtf8(value)
         buf.putInt(byteBuf.limit())
         buf.put(byteBuf)
     }
 }
-
 
 // This template implements a class for working with a Rust struct via a Pointer/Arc<T>
 // to the live Rust struct on the other side of the FFI.
@@ -2001,12 +2393,10 @@ public object FfiConverterString: FfiConverter<String, RustBuffer.ByValue> {
 // [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
 //
 
-
 /**
  * 节拍器（UniFFI 对象）。
  */
 public interface MetronomeInterface {
-
     /**
      * 是否运行中。
      */
@@ -2031,12 +2421,18 @@ public interface MetronomeInterface {
     /**
      * 注入重拍/弱拍音色（由原生层提供；传空则恢复内置合成音色）。
      */
-    fun `setClickSamples`(`accent`: List<kotlin.Float>, `normal`: List<kotlin.Float>)
+    fun `setClickSamples`(
+        `accent`: List<kotlin.Float>,
+        `normal`: List<kotlin.Float>,
+    )
 
     /**
      * 设置拍号。
      */
-    fun `setTimeSignature`(`beats`: kotlin.UByte, `unit`: kotlin.UByte)
+    fun `setTimeSignature`(
+        `beats`: kotlin.UByte,
+        `unit`: kotlin.UByte,
+    )
 
     /**
      * 从 `at_sample` 开始运行。
@@ -2059,9 +2455,10 @@ public interface MetronomeInterface {
 /**
  * 节拍器（UniFFI 对象）。
  */
-open class Metronome: Disposable, AutoCloseable, MetronomeInterface
-{
-
+open class Metronome :
+    Disposable,
+    AutoCloseable,
+    MetronomeInterface {
     constructor(pointer: Pointer) {
         this.pointer = pointer
         this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(pointer))
@@ -2077,16 +2474,16 @@ open class Metronome: Disposable, AutoCloseable, MetronomeInterface
         this.pointer = null
         this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(pointer))
     }
+
     /**
      * 构造。
      */
     constructor(`config`: MetronomeConfig) :
         this(
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_constructor_metronome_new(
-        FfiConverterTypeMetronomeConfig.lower(`config`),_status)
-}
-    )
+            uniffiRustCall { _status ->
+                UniffiLib.INSTANCE.uniffi_tunar_core_fn_constructor_metronome_new(FfiConverterTypeMetronomeConfig.lower(`config`), _status)
+            },
+        )
 
     protected val pointer: Pointer?
     protected val cleanable: UniffiCleaner.Cleanable
@@ -2121,7 +2518,7 @@ open class Metronome: Disposable, AutoCloseable, MetronomeInterface
             if (c == Long.MAX_VALUE) {
                 throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
             }
-        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        } while (!this.callCounter.compareAndSet(c, c + 1L))
         // Now we can safely do the method call without the pointer being freed concurrently.
         try {
             return block(this.uniffiClonePointer())
@@ -2135,7 +2532,9 @@ open class Metronome: Disposable, AutoCloseable, MetronomeInterface
 
     // Use a static inner class instead of a closure so as not to accidentally
     // capture `this` as part of the cleanable's action.
-    private class UniffiCleanAction(private val pointer: Pointer?) : Runnable {
+    private class UniffiCleanAction(
+        private val pointer: Pointer?,
+    ) : Runnable {
         override fun run() {
             pointer?.let { ptr ->
                 uniffiRustCall { status ->
@@ -2145,162 +2544,136 @@ open class Metronome: Disposable, AutoCloseable, MetronomeInterface
         }
     }
 
-    fun uniffiClonePointer(): Pointer {
-        return uniffiRustCall() { status ->
+    fun uniffiClonePointer(): Pointer =
+        uniffiRustCall { status ->
             UniffiLib.INSTANCE.uniffi_tunar_core_fn_clone_metronome(pointer!!, status)
         }
-    }
-
 
     /**
      * 是否运行中。
-     */override fun `isRunning`(): kotlin.Boolean {
-            return FfiConverterBoolean.lift(
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_metronome_is_running(
-        it, _status)
-}
-    }
-    )
-    }
-
-
+     */
+    override fun `isRunning`(): kotlin.Boolean =
+        FfiConverterBoolean.lift(
+            callWithPointer {
+                uniffiRustCall { _status ->
+                    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_metronome_is_running(it, _status)
+                }
+            },
+        )
 
     /**
      * 渲染 `frames` 个采样（含精确混入的 tick 音色），返回 PCM 与 tick 事件。
      * UniFFI 边界允许分配（marshal 开销主导）；引擎内核零分配。
-     */override fun `render`(`frames`: kotlin.UInt): RenderFrame {
-            return FfiConverterTypeRenderFrame.lift(
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_metronome_render(
-        it, FfiConverterUInt.lower(`frames`),_status)
-}
-    }
-    )
-    }
-
-
+     */
+    override fun `render`(`frames`: kotlin.UInt): RenderFrame =
+        FfiConverterTypeRenderFrame.lift(
+            callWithPointer {
+                uniffiRustCall { _status ->
+                    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_metronome_render(it, FfiConverterUInt.lower(`frames`), _status)
+                }
+            },
+        )
 
     /**
      * 设置每拍重音型。
-     */override fun `setAccents`(`accents`: List<TickAccent>)
-        =
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_metronome_set_accents(
-        it, FfiConverterSequenceTypeTickAccent.lower(`accents`),_status)
-}
-    }
-
-
-
+     */
+    override fun `setAccents`(`accents`: List<TickAccent>) =
+        callWithPointer {
+            uniffiRustCall { _status ->
+                UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_metronome_set_accents(
+                    it,
+                    FfiConverterSequenceTypeTickAccent.lower(`accents`),
+                    _status,
+                )
+            }
+        }
 
     /**
      * 设置 BPM（30–250），下一采样生效。
-     */override fun `setBpm`(`bpm`: kotlin.Double)
-        =
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_metronome_set_bpm(
-        it, FfiConverterDouble.lower(`bpm`),_status)
-}
-    }
-
-
-
+     */
+    override fun `setBpm`(`bpm`: kotlin.Double) =
+        callWithPointer {
+            uniffiRustCall { _status ->
+                UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_metronome_set_bpm(it, FfiConverterDouble.lower(`bpm`), _status)
+            }
+        }
 
     /**
      * 注入重拍/弱拍音色（由原生层提供；传空则恢复内置合成音色）。
-     */override fun `setClickSamples`(`accent`: List<kotlin.Float>, `normal`: List<kotlin.Float>)
-        =
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_metronome_set_click_samples(
-        it, FfiConverterSequenceFloat.lower(`accent`),FfiConverterSequenceFloat.lower(`normal`),_status)
-}
+     */
+    override fun `setClickSamples`(
+        `accent`: List<kotlin.Float>,
+        `normal`: List<kotlin.Float>,
+    ) = callWithPointer {
+        uniffiRustCall { _status ->
+            UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_metronome_set_click_samples(
+                it,
+                FfiConverterSequenceFloat.lower(`accent`),
+                FfiConverterSequenceFloat.lower(`normal`),
+                _status,
+            )
+        }
     }
-
-
-
 
     /**
      * 设置拍号。
-     */override fun `setTimeSignature`(`beats`: kotlin.UByte, `unit`: kotlin.UByte)
-        =
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_metronome_set_time_signature(
-        it, FfiConverterUByte.lower(`beats`),FfiConverterUByte.lower(`unit`),_status)
-}
+     */
+    override fun `setTimeSignature`(
+        `beats`: kotlin.UByte,
+        `unit`: kotlin.UByte,
+    ) = callWithPointer {
+        uniffiRustCall { _status ->
+            UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_metronome_set_time_signature(
+                it,
+                FfiConverterUByte.lower(`beats`),
+                FfiConverterUByte.lower(`unit`),
+                _status,
+            )
+        }
     }
-
-
-
 
     /**
      * 从 `at_sample` 开始运行。
-     */override fun `start`(`atSample`: kotlin.ULong)
-        =
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_metronome_start(
-        it, FfiConverterULong.lower(`atSample`),_status)
-}
-    }
-
-
-
+     */
+    override fun `start`(`atSample`: kotlin.ULong) =
+        callWithPointer {
+            uniffiRustCall { _status ->
+                UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_metronome_start(it, FfiConverterULong.lower(`atSample`), _status)
+            }
+        }
 
     /**
      * 停止。
-     */override fun `stop`()
-        =
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_metronome_stop(
-        it, _status)
-}
-    }
-
-
-
+     */
+    override fun `stop`() =
+        callWithPointer {
+            uniffiRustCall { _status ->
+                UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_metronome_stop(it, _status)
+            }
+        }
 
     /**
      * tap tempo：输入 tap 的采样时间戳，返回当前 BPM。
-     */override fun `tap`(`timestampSamples`: kotlin.ULong): kotlin.Double {
-            return FfiConverterDouble.lift(
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_metronome_tap(
-        it, FfiConverterULong.lower(`timestampSamples`),_status)
-}
-    }
-    )
-    }
-
-
-
-
-
+     */
+    override fun `tap`(`timestampSamples`: kotlin.ULong): kotlin.Double =
+        FfiConverterDouble.lift(
+            callWithPointer {
+                uniffiRustCall { _status ->
+                    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_metronome_tap(it, FfiConverterULong.lower(`timestampSamples`), _status)
+                }
+            },
+        )
 
     companion object
-
 }
 
 /**
  * @suppress
  */
-public object FfiConverterTypeMetronome: FfiConverter<Metronome, Pointer> {
+public object FfiConverterTypeMetronome : FfiConverter<Metronome, Pointer> {
+    override fun lower(value: Metronome): Pointer = value.uniffiClonePointer()
 
-    override fun lower(value: Metronome): Pointer {
-        return value.uniffiClonePointer()
-    }
-
-    override fun lift(value: Pointer): Metronome {
-        return Metronome(value)
-    }
+    override fun lift(value: Pointer): Metronome = Metronome(value)
 
     override fun read(buf: ByteBuffer): Metronome {
         // The Rust code always writes pointers as 8 bytes, and will
@@ -2310,13 +2683,15 @@ public object FfiConverterTypeMetronome: FfiConverter<Metronome, Pointer> {
 
     override fun allocationSize(value: Metronome) = 8UL
 
-    override fun write(value: Metronome, buf: ByteBuffer) {
+    override fun write(
+        value: Metronome,
+        buf: ByteBuffer,
+    ) {
         // The Rust code always expects pointers written as 8 bytes,
         // and will fail to compile if they don't fit.
         buf.putLong(Pointer.nativeValue(lower(value)))
     }
 }
-
 
 // This template implements a class for working with a Rust struct via a Pointer/Arc<T>
 // to the live Rust struct on the other side of the FFI.
@@ -2415,12 +2790,10 @@ public object FfiConverterTypeMetronome: FfiConverter<Metronome, Pointer> {
 // [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
 //
 
-
 /**
  * 通过UniFFI共享的测量所有者；仅在分析或工作队列上追加、统计和编码。
  */
 public interface PracticeSessionInterface {
-
     /**
      * 保存当前显示帧为独立命名快照。
      */
@@ -2434,7 +2807,10 @@ public interface PracticeSessionInterface {
     /**
      * 返回兼容频率网格的两条曲线。
      */
-    fun `comparison`(`normalized`: kotlin.Boolean, `wide`: kotlin.Boolean): PracticeComparison
+    fun `comparison`(
+        `normalized`: kotlin.Boolean,
+        `wide`: kotlin.Boolean,
+    ): PracticeComparison
 
     /**
      * 当前配置副本。
@@ -2459,7 +2835,10 @@ public interface PracticeSessionInterface {
     /**
      * 导出所选点区间的标量CSV；空值不填0。
      */
-    fun `exportCsv`(`startId`: kotlin.ULong?, `endId`: kotlin.ULong?): kotlin.String
+    fun `exportCsv`(
+        `startId`: kotlin.ULong?,
+        `endId`: kotlin.ULong?,
+    ): kotlin.String
 
     /**
      * 编码完整测量文件。
@@ -2484,7 +2863,12 @@ public interface PracticeSessionInterface {
     /**
      * 锁定乐器音；频率换算统一在core。
      */
-    fun `lockInstrument`(`midi`: kotlin.Int, `instrumentId`: kotlin.String, `variantId`: kotlin.String, `fingeringId`: kotlin.Int?)
+    fun `lockInstrument`(
+        `midi`: kotlin.Int,
+        `instrumentId`: kotlin.String,
+        `variantId`: kotlin.String,
+        `fingeringId`: kotlin.Int?,
+    )
 
     /**
      * 锁定当前平均律参考步序。
@@ -2494,7 +2878,13 @@ public interface PracticeSessionInterface {
     /**
      * 输入一次真实分析结果；不重新采集、不重新FFT。
      */
-    fun `observe`(`frame`: AnalysisFrame, `generation`: kotlin.ULong, `a4Hz`: kotlin.Double, `temperament`: kotlin.UByte, `referenceActive`: kotlin.Boolean): PracticePoint
+    fun `observe`(
+        `frame`: AnalysisFrame,
+        `generation`: kotlin.ULong,
+        `a4Hz`: kotlin.Double,
+        `temperament`: kotlin.UByte,
+        `referenceActive`: kotlin.Boolean,
+    ): PracticePoint
 
     /**
      * 仅暂停记录，原生麦克风由原生层独立管理。
@@ -2509,7 +2899,10 @@ public interface PracticeSessionInterface {
     /**
      * 有界完整点分页。
      */
-    fun `readPage`(`offset`: kotlin.UInt, `limit`: kotlin.UInt): List<PracticePoint>
+    fun `readPage`(
+        `offset`: kotlin.UInt,
+        `limit`: kotlin.UInt,
+    ): List<PracticePoint>
 
     /**
      * 删除指定快照；其他数据保持。
@@ -2554,7 +2947,10 @@ public interface PracticeSessionInterface {
     /**
      * 分连续配置段统计，不跨中断补值。
      */
-    fun `summarize`(`startId`: kotlin.ULong, `endId`: kotlin.ULong): List<PracticeSummary>
+    fun `summarize`(
+        `startId`: kotlin.ULong,
+        `endId`: kotlin.ULong,
+    ): List<PracticeSummary>
 
     /**
      * 无信号时也可取得锁定目标的Hz。
@@ -2564,7 +2960,10 @@ public interface PracticeSessionInterface {
     /**
      * 有界绘图标量分页，不拷贝频谱与包络。
      */
-    fun `tracePage`(`offset`: kotlin.UInt, `limit`: kotlin.UInt): List<PracticeTracePoint>
+    fun `tracePage`(
+        `offset`: kotlin.UInt,
+        `limit`: kotlin.UInt,
+    ): List<PracticeTracePoint>
 
     /**
      * 取消目标锁定。
@@ -2577,9 +2976,10 @@ public interface PracticeSessionInterface {
 /**
  * 通过UniFFI共享的测量所有者；仅在分析或工作队列上追加、统计和编码。
  */
-open class PracticeSession: Disposable, AutoCloseable, PracticeSessionInterface
-{
-
+open class PracticeSession :
+    Disposable,
+    AutoCloseable,
+    PracticeSessionInterface {
     constructor(pointer: Pointer) {
         this.pointer = pointer
         this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(pointer))
@@ -2595,16 +2995,16 @@ open class PracticeSession: Disposable, AutoCloseable, PracticeSessionInterface
         this.pointer = null
         this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(pointer))
     }
+
     /**
      * 创建独立有界会话。
      */
     constructor() :
         this(
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_constructor_practicesession_new(
-        _status)
-}
-    )
+            uniffiRustCall { _status ->
+                UniffiLib.INSTANCE.uniffi_tunar_core_fn_constructor_practicesession_new(_status)
+            },
+        )
 
     protected val pointer: Pointer?
     protected val cleanable: UniffiCleaner.Cleanable
@@ -2639,7 +3039,7 @@ open class PracticeSession: Disposable, AutoCloseable, PracticeSessionInterface
             if (c == Long.MAX_VALUE) {
                 throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
             }
-        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        } while (!this.callCounter.compareAndSet(c, c + 1L))
         // Now we can safely do the method call without the pointer being freed concurrently.
         try {
             return block(this.uniffiClonePointer())
@@ -2653,7 +3053,9 @@ open class PracticeSession: Disposable, AutoCloseable, PracticeSessionInterface
 
     // Use a static inner class instead of a closure so as not to accidentally
     // capture `this` as part of the cleanable's action.
-    private class UniffiCleanAction(private val pointer: Pointer?) : Runnable {
+    private class UniffiCleanAction(
+        private val pointer: Pointer?,
+    ) : Runnable {
         override fun run() {
             pointer?.let { ptr ->
                 uniffiRustCall { status ->
@@ -2663,480 +3065,451 @@ open class PracticeSession: Disposable, AutoCloseable, PracticeSessionInterface
         }
     }
 
-    fun uniffiClonePointer(): Pointer {
-        return uniffiRustCall() { status ->
+    fun uniffiClonePointer(): Pointer =
+        uniffiRustCall { status ->
             UniffiLib.INSTANCE.uniffi_tunar_core_fn_clone_practicesession(pointer!!, status)
         }
-    }
-
 
     /**
      * 保存当前显示帧为独立命名快照。
      */
-    @Throws(PracticeException::class)override fun `addSnapshot`(`name`: kotlin.String): PracticeSnapshot {
-            return FfiConverterTypePracticeSnapshot.lift(
-    callWithPointer {
-    uniffiRustCallWithError(PracticeException) { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_add_snapshot(
-        it, FfiConverterString.lower(`name`),_status)
-}
-    }
-    )
-    }
-
-
+    @Throws(PracticeException::class)
+    override fun `addSnapshot`(`name`: kotlin.String): PracticeSnapshot =
+        FfiConverterTypePracticeSnapshot.lift(
+            callWithPointer {
+                uniffiRustCallWithError(PracticeException) { _status ->
+                    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_add_snapshot(
+                        it,
+                        FfiConverterString.lower(`name`),
+                        _status,
+                    )
+                }
+            },
+        )
 
     /**
      * 清空会话，保留独立命名快照。
-     */override fun `clear`()
-        =
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_clear(
-        it, _status)
-}
-    }
-
-
-
+     */
+    override fun `clear`() =
+        callWithPointer {
+            uniffiRustCall { _status ->
+                UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_clear(it, _status)
+            }
+        }
 
     /**
      * 返回兼容频率网格的两条曲线。
      */
-    @Throws(PracticeException::class)override fun `comparison`(`normalized`: kotlin.Boolean, `wide`: kotlin.Boolean): PracticeComparison {
-            return FfiConverterTypePracticeComparison.lift(
-    callWithPointer {
-    uniffiRustCallWithError(PracticeException) { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_comparison(
-        it, FfiConverterBoolean.lower(`normalized`),FfiConverterBoolean.lower(`wide`),_status)
-}
-    }
-    )
-    }
-
-
+    @Throws(PracticeException::class)
+    override fun `comparison`(
+        `normalized`: kotlin.Boolean,
+        `wide`: kotlin.Boolean,
+    ): PracticeComparison =
+        FfiConverterTypePracticeComparison.lift(
+            callWithPointer {
+                uniffiRustCallWithError(PracticeException) { _status ->
+                    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_comparison(
+                        it,
+                        FfiConverterBoolean.lower(`normalized`),
+                        FfiConverterBoolean.lower(`wide`),
+                        _status,
+                    )
+                }
+            },
+        )
 
     /**
      * 当前配置副本。
-     */override fun `config`(): PracticeConfig {
-            return FfiConverterTypePracticeConfig.lift(
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_config(
-        it, _status)
-}
-    }
-    )
-    }
-
-
+     */
+    override fun `config`(): PracticeConfig =
+        FfiConverterTypePracticeConfig.lift(
+            callWithPointer {
+                uniffiRustCall { _status ->
+                    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_config(it, _status)
+                }
+            },
+        )
 
     /**
      * 原子设置目标和容差；历史不可变。
      */
-    @Throws(PracticeException::class)override fun `configure`(`config`: PracticeConfig)
-        =
-    callWithPointer {
-    uniffiRustCallWithError(PracticeException) { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_configure(
-        it, FfiConverterTypePracticeConfig.lower(`config`),_status)
-}
-    }
-
-
-
+    @Throws(PracticeException::class)
+    override fun `configure`(`config`: PracticeConfig) =
+        callWithPointer {
+            uniffiRustCallWithError(PracticeException) { _status ->
+                UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_configure(
+                    it,
+                    FfiConverterTypePracticeConfig.lower(`config`),
+                    _status,
+                )
+            }
+        }
 
     /**
      * 当前显示点的原始配置。
-     */override fun `displayConfig`(): PracticeConfig {
-            return FfiConverterTypePracticeConfig.lift(
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_display_config(
-        it, _status)
-}
-    }
-    )
-    }
-
-
+     */
+    override fun `displayConfig`(): PracticeConfig =
+        FfiConverterTypePracticeConfig.lift(
+            callWithPointer {
+                uniffiRustCall { _status ->
+                    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_display_config(it, _status)
+                }
+            },
+        )
 
     /**
      * 唯一显示帧；历史游标优先。
-     */override fun `displayPoint`(): PracticePoint? {
-            return FfiConverterOptionalTypePracticePoint.lift(
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_display_point(
-        it, _status)
-}
-    }
-    )
-    }
-
-
+     */
+    override fun `displayPoint`(): PracticePoint? =
+        FfiConverterOptionalTypePracticePoint.lift(
+            callWithPointer {
+                uniffiRustCall { _status ->
+                    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_display_point(it, _status)
+                }
+            },
+        )
 
     /**
      * 导出所选点区间的标量CSV；空值不填0。
      */
-    @Throws(PracticeException::class)override fun `exportCsv`(`startId`: kotlin.ULong?, `endId`: kotlin.ULong?): kotlin.String {
-            return FfiConverterString.lift(
-    callWithPointer {
-    uniffiRustCallWithError(PracticeException) { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_export_csv(
-        it, FfiConverterOptionalULong.lower(`startId`),FfiConverterOptionalULong.lower(`endId`),_status)
-}
-    }
-    )
-    }
-
-
+    @Throws(PracticeException::class)
+    override fun `exportCsv`(
+        `startId`: kotlin.ULong?,
+        `endId`: kotlin.ULong?,
+    ): kotlin.String =
+        FfiConverterString.lift(
+            callWithPointer {
+                uniffiRustCallWithError(PracticeException) { _status ->
+                    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_export_csv(
+                        it,
+                        FfiConverterOptionalULong.lower(`startId`),
+                        FfiConverterOptionalULong.lower(`endId`),
+                        _status,
+                    )
+                }
+            },
+        )
 
     /**
      * 编码完整测量文件。
      */
-    @Throws(PracticeException::class)override fun `exportJson`(): kotlin.String {
-            return FfiConverterString.lift(
-    callWithPointer {
-    uniffiRustCallWithError(PracticeException) { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_export_json(
-        it, _status)
-}
-    }
-    )
-    }
-
-
+    @Throws(PracticeException::class)
+    override fun `exportJson`(): kotlin.String =
+        FfiConverterString.lift(
+            callWithPointer {
+                uniffiRustCallWithError(PracticeException) { _status ->
+                    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_export_json(it, _status)
+                }
+            },
+        )
 
     /**
      * 完成本次记录并保留所有点。
-     */override fun `finish`()
-        =
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_finish(
-        it, _status)
-}
-    }
-
-
-
+     */
+    override fun `finish`() =
+        callWithPointer {
+            uniffiRustCall { _status ->
+                UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_finish(it, _status)
+            }
+        }
 
     /**
      * 完整校验成功后原子替换当前会话。
      */
-    @Throws(PracticeException::class)override fun `importJson`(`contents`: kotlin.String)
-        =
-    callWithPointer {
-    uniffiRustCallWithError(PracticeException) { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_import_json(
-        it, FfiConverterString.lower(`contents`),_status)
-}
-    }
-
-
-
+    @Throws(PracticeException::class)
+    override fun `importJson`(`contents`: kotlin.String) =
+        callWithPointer {
+            uniffiRustCallWithError(PracticeException) { _status ->
+                UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_import_json(
+                    it,
+                    FfiConverterString.lower(`contents`),
+                    _status,
+                )
+            }
+        }
 
     /**
      * 实时短轨迹，历史点独立保存。
-     */override fun `liveTrace`(): List<PracticeTracePoint> {
-            return FfiConverterSequenceTypePracticeTracePoint.lift(
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_live_trace(
-        it, _status)
-}
-    }
-    )
-    }
-
-
+     */
+    override fun `liveTrace`(): List<PracticeTracePoint> =
+        FfiConverterSequenceTypePracticeTracePoint.lift(
+            callWithPointer {
+                uniffiRustCall { _status ->
+                    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_live_trace(it, _status)
+                }
+            },
+        )
 
     /**
      * 锁定乐器音；频率换算统一在core。
      */
-    @Throws(PracticeException::class)override fun `lockInstrument`(`midi`: kotlin.Int, `instrumentId`: kotlin.String, `variantId`: kotlin.String, `fingeringId`: kotlin.Int?)
-        =
-    callWithPointer {
-    uniffiRustCallWithError(PracticeException) { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_lock_instrument(
-        it, FfiConverterInt.lower(`midi`),FfiConverterString.lower(`instrumentId`),FfiConverterString.lower(`variantId`),FfiConverterOptionalInt.lower(`fingeringId`),_status)
-}
+    @Throws(PracticeException::class)
+    override fun `lockInstrument`(
+        `midi`: kotlin.Int,
+        `instrumentId`: kotlin.String,
+        `variantId`: kotlin.String,
+        `fingeringId`: kotlin.Int?,
+    ) = callWithPointer {
+        uniffiRustCallWithError(PracticeException) { _status ->
+            UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_lock_instrument(
+                it,
+                FfiConverterInt.lower(`midi`),
+                FfiConverterString.lower(`instrumentId`),
+                FfiConverterString.lower(`variantId`),
+                FfiConverterOptionalInt.lower(`fingeringId`),
+                _status,
+            )
+        }
     }
-
-
-
 
     /**
      * 锁定当前平均律参考步序。
      */
-    @Throws(PracticeException::class)override fun `lockReference`(`step`: kotlin.Int)
-        =
-    callWithPointer {
-    uniffiRustCallWithError(PracticeException) { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_lock_reference(
-        it, FfiConverterInt.lower(`step`),_status)
-}
-    }
-
-
-
+    @Throws(PracticeException::class)
+    override fun `lockReference`(`step`: kotlin.Int) =
+        callWithPointer {
+            uniffiRustCallWithError(PracticeException) { _status ->
+                UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_lock_reference(it, FfiConverterInt.lower(`step`), _status)
+            }
+        }
 
     /**
      * 输入一次真实分析结果；不重新采集、不重新FFT。
      */
-    @Throws(PracticeException::class)override fun `observe`(`frame`: AnalysisFrame, `generation`: kotlin.ULong, `a4Hz`: kotlin.Double, `temperament`: kotlin.UByte, `referenceActive`: kotlin.Boolean): PracticePoint {
-            return FfiConverterTypePracticePoint.lift(
-    callWithPointer {
-    uniffiRustCallWithError(PracticeException) { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_observe(
-        it, FfiConverterTypeAnalysisFrame.lower(`frame`),FfiConverterULong.lower(`generation`),FfiConverterDouble.lower(`a4Hz`),FfiConverterUByte.lower(`temperament`),FfiConverterBoolean.lower(`referenceActive`),_status)
-}
-    }
-    )
-    }
-
-
+    @Throws(PracticeException::class)
+    override fun `observe`(
+        `frame`: AnalysisFrame,
+        `generation`: kotlin.ULong,
+        `a4Hz`: kotlin.Double,
+        `temperament`: kotlin.UByte,
+        `referenceActive`: kotlin.Boolean,
+    ): PracticePoint =
+        FfiConverterTypePracticePoint.lift(
+            callWithPointer {
+                uniffiRustCallWithError(PracticeException) { _status ->
+                    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_observe(
+                        it,
+                        FfiConverterTypeAnalysisFrame.lower(`frame`),
+                        FfiConverterULong.lower(`generation`),
+                        FfiConverterDouble.lower(`a4Hz`),
+                        FfiConverterUByte.lower(`temperament`),
+                        FfiConverterBoolean.lower(`referenceActive`),
+                        _status,
+                    )
+                }
+            },
+        )
 
     /**
      * 仅暂停记录，原生麦克风由原生层独立管理。
-     */override fun `pause`()
-        =
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_pause(
-        it, _status)
-}
-    }
-
-
-
+     */
+    override fun `pause`() =
+        callWithPointer {
+            uniffiRustCall { _status ->
+                UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_pause(it, _status)
+            }
+        }
 
     /**
      * 同源实时/保持/回看呈现与停吹摘要。
-     */override fun `presentation`(): PracticePresentation {
-            return FfiConverterTypePracticePresentation.lift(
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_presentation(
-        it, _status)
-}
-    }
-    )
-    }
-
-
+     */
+    override fun `presentation`(): PracticePresentation =
+        FfiConverterTypePracticePresentation.lift(
+            callWithPointer {
+                uniffiRustCall { _status ->
+                    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_presentation(it, _status)
+                }
+            },
+        )
 
     /**
      * 有界完整点分页。
-     */override fun `readPage`(`offset`: kotlin.UInt, `limit`: kotlin.UInt): List<PracticePoint> {
-            return FfiConverterSequenceTypePracticePoint.lift(
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_read_page(
-        it, FfiConverterUInt.lower(`offset`),FfiConverterUInt.lower(`limit`),_status)
-}
-    }
-    )
-    }
-
-
+     */
+    override fun `readPage`(
+        `offset`: kotlin.UInt,
+        `limit`: kotlin.UInt,
+    ): List<PracticePoint> =
+        FfiConverterSequenceTypePracticePoint.lift(
+            callWithPointer {
+                uniffiRustCall { _status ->
+                    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_read_page(
+                        it,
+                        FfiConverterUInt.lower(`offset`),
+                        FfiConverterUInt.lower(`limit`),
+                        _status,
+                    )
+                }
+            },
+        )
 
     /**
      * 删除指定快照；其他数据保持。
-     */override fun `removeSnapshot`(`id`: kotlin.UInt)
-        =
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_remove_snapshot(
-        it, FfiConverterUInt.lower(`id`),_status)
-}
-    }
-
-
-
+     */
+    override fun `removeSnapshot`(`id`: kotlin.UInt) =
+        callWithPointer {
+            uniffiRustCall { _status ->
+                UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_remove_snapshot(it, FfiConverterUInt.lower(`id`), _status)
+            }
+        }
 
     /**
      * 返回实时但不恢复记录。
-     */override fun `returnToLive`()
-        =
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_return_to_live(
-        it, _status)
-}
-    }
-
-
-
+     */
+    override fun `returnToLive`() =
+        callWithPointer {
+            uniffiRustCall { _status ->
+                UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_return_to_live(it, _status)
+            }
+        }
 
     /**
      * 选择历史点，自动暂停记录。
      */
-    @Throws(PracticeException::class)override fun `selectPoint`(`id`: kotlin.ULong): PracticePoint {
-            return FfiConverterTypePracticePoint.lift(
-    callWithPointer {
-    uniffiRustCallWithError(PracticeException) { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_select_point(
-        it, FfiConverterULong.lower(`id`),_status)
-}
-    }
-    )
-    }
-
-
+    @Throws(PracticeException::class)
+    override fun `selectPoint`(`id`: kotlin.ULong): PracticePoint =
+        FfiConverterTypePracticePoint.lift(
+            callWithPointer {
+                uniffiRustCallWithError(PracticeException) { _status ->
+                    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_select_point(it, FfiConverterULong.lower(`id`), _status)
+                }
+            },
+        )
 
     /**
      * 设置或隐藏比较基准。
      */
-    @Throws(PracticeException::class)override fun `setBaseline`(`id`: kotlin.UInt?)
-        =
-    callWithPointer {
-    uniffiRustCallWithError(PracticeException) { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_set_baseline(
-        it, FfiConverterOptionalUInt.lower(`id`),_status)
-}
-    }
-
-
-
+    @Throws(PracticeException::class)
+    override fun `setBaseline`(`id`: kotlin.UInt?) =
+        callWithPointer {
+            uniffiRustCallWithError(PracticeException) { _status ->
+                UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_set_baseline(
+                    it,
+                    FfiConverterOptionalUInt.lower(`id`),
+                    _status,
+                )
+            }
+        }
 
     /**
      * 原生输入中断只更新可用性与录制状态，不伪装普通静音。
-     */override fun `setInputAvailable`(`available`: kotlin.Boolean)
-        =
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_set_input_available(
-        it, FfiConverterBoolean.lower(`available`),_status)
-}
-    }
-
-
-
+     */
+    override fun `setInputAvailable`(`available`: kotlin.Boolean) =
+        callWithPointer {
+            uniffiRustCall { _status ->
+                UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_set_input_available(
+                    it,
+                    FfiConverterBoolean.lower(`available`),
+                    _status,
+                )
+            }
+        }
 
     /**
      * 独立快照列表。
-     */override fun `snapshots`(): List<PracticeSnapshot> {
-            return FfiConverterSequenceTypePracticeSnapshot.lift(
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_snapshots(
-        it, _status)
-}
-    }
-    )
-    }
-
-
+     */
+    override fun `snapshots`(): List<PracticeSnapshot> =
+        FfiConverterSequenceTypePracticeSnapshot.lift(
+            callWithPointer {
+                uniffiRustCall { _status ->
+                    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_snapshots(it, _status)
+                }
+            },
+        )
 
     /**
      * 开始或继续记录；完成后需先清空开始下一次。
-     */override fun `start`()
-        =
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_start(
-        it, _status)
-}
-    }
-
-
-
+     */
+    override fun `start`() =
+        callWithPointer {
+            uniffiRustCall { _status ->
+                UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_start(it, _status)
+            }
+        }
 
     /**
      * 小型状态，适于每帧发布。
-     */override fun `status`(): PracticeStatus {
-            return FfiConverterTypePracticeStatus.lift(
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_status(
-        it, _status)
-}
-    }
-    )
-    }
-
-
+     */
+    override fun `status`(): PracticeStatus =
+        FfiConverterTypePracticeStatus.lift(
+            callWithPointer {
+                uniffiRustCall { _status ->
+                    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_status(it, _status)
+                }
+            },
+        )
 
     /**
      * 分连续配置段统计，不跨中断补值。
-     */override fun `summarize`(`startId`: kotlin.ULong, `endId`: kotlin.ULong): List<PracticeSummary> {
-            return FfiConverterSequenceTypePracticeSummary.lift(
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_summarize(
-        it, FfiConverterULong.lower(`startId`),FfiConverterULong.lower(`endId`),_status)
-}
-    }
-    )
-    }
-
-
+     */
+    override fun `summarize`(
+        `startId`: kotlin.ULong,
+        `endId`: kotlin.ULong,
+    ): List<PracticeSummary> =
+        FfiConverterSequenceTypePracticeSummary.lift(
+            callWithPointer {
+                uniffiRustCall { _status ->
+                    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_summarize(
+                        it,
+                        FfiConverterULong.lower(`startId`),
+                        FfiConverterULong.lower(`endId`),
+                        _status,
+                    )
+                }
+            },
+        )
 
     /**
      * 无信号时也可取得锁定目标的Hz。
-     */override fun `targetFrequency`(): kotlin.Double? {
-            return FfiConverterOptionalDouble.lift(
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_target_frequency(
-        it, _status)
-}
-    }
-    )
-    }
-
-
+     */
+    override fun `targetFrequency`(): kotlin.Double? =
+        FfiConverterOptionalDouble.lift(
+            callWithPointer {
+                uniffiRustCall { _status ->
+                    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_target_frequency(it, _status)
+                }
+            },
+        )
 
     /**
      * 有界绘图标量分页，不拷贝频谱与包络。
-     */override fun `tracePage`(`offset`: kotlin.UInt, `limit`: kotlin.UInt): List<PracticeTracePoint> {
-            return FfiConverterSequenceTypePracticeTracePoint.lift(
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_trace_page(
-        it, FfiConverterUInt.lower(`offset`),FfiConverterUInt.lower(`limit`),_status)
-}
-    }
-    )
-    }
-
-
+     */
+    override fun `tracePage`(
+        `offset`: kotlin.UInt,
+        `limit`: kotlin.UInt,
+    ): List<PracticeTracePoint> =
+        FfiConverterSequenceTypePracticeTracePoint.lift(
+            callWithPointer {
+                uniffiRustCall { _status ->
+                    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_trace_page(
+                        it,
+                        FfiConverterUInt.lower(`offset`),
+                        FfiConverterUInt.lower(`limit`),
+                        _status,
+                    )
+                }
+            },
+        )
 
     /**
      * 取消目标锁定。
-     */override fun `unlockTarget`()
-        =
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_unlock_target(
-        it, _status)
-}
-    }
-
-
-
-
-
-
+     */
+    override fun `unlockTarget`() =
+        callWithPointer {
+            uniffiRustCall { _status ->
+                UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_practicesession_unlock_target(it, _status)
+            }
+        }
 
     companion object
-
 }
 
 /**
  * @suppress
  */
-public object FfiConverterTypePracticeSession: FfiConverter<PracticeSession, Pointer> {
+public object FfiConverterTypePracticeSession : FfiConverter<PracticeSession, Pointer> {
+    override fun lower(value: PracticeSession): Pointer = value.uniffiClonePointer()
 
-    override fun lower(value: PracticeSession): Pointer {
-        return value.uniffiClonePointer()
-    }
-
-    override fun lift(value: Pointer): PracticeSession {
-        return PracticeSession(value)
-    }
+    override fun lift(value: Pointer): PracticeSession = PracticeSession(value)
 
     override fun read(buf: ByteBuffer): PracticeSession {
         // The Rust code always writes pointers as 8 bytes, and will
@@ -3146,13 +3519,15 @@ public object FfiConverterTypePracticeSession: FfiConverter<PracticeSession, Poi
 
     override fun allocationSize(value: PracticeSession) = 8UL
 
-    override fun write(value: PracticeSession, buf: ByteBuffer) {
+    override fun write(
+        value: PracticeSession,
+        buf: ByteBuffer,
+    ) {
         // The Rust code always expects pointers written as 8 bytes,
         // and will fail to compile if they don't fit.
         buf.putLong(Pointer.nativeValue(lower(value)))
     }
 }
-
 
 // This template implements a class for working with a Rust struct via a Pointer/Arc<T>
 // to the live Rust struct on the other side of the FFI.
@@ -3251,12 +3626,10 @@ public object FfiConverterTypePracticeSession: FfiConverter<PracticeSession, Poi
 // [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
 //
 
-
 /**
  * 调音器引擎（UniFFI 对象）。
  */
 public interface TunarEngineInterface {
-
     /**
      * 完整分析帧：feed 事件 + 频谱 + 泛音 + 和弦（v4 新增，UniFFI 边界允许分配）。
      */
@@ -3265,7 +3638,10 @@ public interface TunarEngineInterface {
     /**
      * 用真实输入位置分析；时间无效时原子拒绝。
      */
-    fun `analyzeInput`(`pcm`: List<kotlin.Float>, `context`: InputFrameContext): AnalysisFrame
+    fun `analyzeInput`(
+        `pcm`: List<kotlin.Float>,
+        `context`: InputFrameContext,
+    ): AnalysisFrame
 
     /**
      * 开始本采集上下文的环境测量。
@@ -3335,7 +3711,10 @@ public interface TunarEngineInterface {
     /**
      * 设置唱名体系与调式。
      */
-    fun `setSolfege`(`system`: SolfegeSystem, `key`: KeyMode)
+    fun `setSolfege`(
+        `system`: SolfegeSystem,
+        `key`: KeyMode,
+    )
 
     /**
      * 设置律制（N ∈ {12,19,24,31}；非法值忽略）。
@@ -3348,9 +3727,10 @@ public interface TunarEngineInterface {
 /**
  * 调音器引擎（UniFFI 对象）。
  */
-open class TunarEngine: Disposable, AutoCloseable, TunarEngineInterface
-{
-
+open class TunarEngine :
+    Disposable,
+    AutoCloseable,
+    TunarEngineInterface {
     constructor(pointer: Pointer) {
         this.pointer = pointer
         this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(pointer))
@@ -3366,16 +3746,16 @@ open class TunarEngine: Disposable, AutoCloseable, TunarEngineInterface
         this.pointer = null
         this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(pointer))
     }
+
     /**
      * 构造。`config.a4_hz` 越界时收敛到 415–466。
      */
     constructor(`config`: TunarConfig) :
         this(
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_constructor_tunarengine_new(
-        FfiConverterTypeTunarConfig.lower(`config`),_status)
-}
-    )
+            uniffiRustCall { _status ->
+                UniffiLib.INSTANCE.uniffi_tunar_core_fn_constructor_tunarengine_new(FfiConverterTypeTunarConfig.lower(`config`), _status)
+            },
+        )
 
     protected val pointer: Pointer?
     protected val cleanable: UniffiCleaner.Cleanable
@@ -3410,7 +3790,7 @@ open class TunarEngine: Disposable, AutoCloseable, TunarEngineInterface
             if (c == Long.MAX_VALUE) {
                 throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
             }
-        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        } while (!this.callCounter.compareAndSet(c, c + 1L))
         // Now we can safely do the method call without the pointer being freed concurrently.
         try {
             return block(this.uniffiClonePointer())
@@ -3424,7 +3804,9 @@ open class TunarEngine: Disposable, AutoCloseable, TunarEngineInterface
 
     // Use a static inner class instead of a closure so as not to accidentally
     // capture `this` as part of the cleanable's action.
-    private class UniffiCleanAction(private val pointer: Pointer?) : Runnable {
+    private class UniffiCleanAction(
+        private val pointer: Pointer?,
+    ) : Runnable {
         override fun run() {
             pointer?.let { ptr ->
                 uniffiRustCall { status ->
@@ -3434,282 +3816,238 @@ open class TunarEngine: Disposable, AutoCloseable, TunarEngineInterface
         }
     }
 
-    fun uniffiClonePointer(): Pointer {
-        return uniffiRustCall() { status ->
+    fun uniffiClonePointer(): Pointer =
+        uniffiRustCall { status ->
             UniffiLib.INSTANCE.uniffi_tunar_core_fn_clone_tunarengine(pointer!!, status)
         }
-    }
-
 
     /**
      * 完整分析帧：feed 事件 + 频谱 + 泛音 + 和弦（v4 新增，UniFFI 边界允许分配）。
-     */override fun `analyze`(`pcm`: List<kotlin.Float>): AnalysisFrame {
-            return FfiConverterTypeAnalysisFrame.lift(
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_tunarengine_analyze(
-        it, FfiConverterSequenceFloat.lower(`pcm`),_status)
-}
-    }
-    )
-    }
-
-
+     */
+    override fun `analyze`(`pcm`: List<kotlin.Float>): AnalysisFrame =
+        FfiConverterTypeAnalysisFrame.lift(
+            callWithPointer {
+                uniffiRustCall { _status ->
+                    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_tunarengine_analyze(it, FfiConverterSequenceFloat.lower(`pcm`), _status)
+                }
+            },
+        )
 
     /**
      * 用真实输入位置分析；时间无效时原子拒绝。
      */
-    @Throws(InputPolicyException::class)override fun `analyzeInput`(`pcm`: List<kotlin.Float>, `context`: InputFrameContext): AnalysisFrame {
-            return FfiConverterTypeAnalysisFrame.lift(
-    callWithPointer {
-    uniffiRustCallWithError(InputPolicyException) { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_tunarengine_analyze_input(
-        it, FfiConverterSequenceFloat.lower(`pcm`),FfiConverterTypeInputFrameContext.lower(`context`),_status)
-}
-    }
-    )
-    }
-
-
+    @Throws(InputPolicyException::class)
+    override fun `analyzeInput`(
+        `pcm`: List<kotlin.Float>,
+        `context`: InputFrameContext,
+    ): AnalysisFrame =
+        FfiConverterTypeAnalysisFrame.lift(
+            callWithPointer {
+                uniffiRustCallWithError(InputPolicyException) { _status ->
+                    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_tunarengine_analyze_input(
+                        it,
+                        FfiConverterSequenceFloat.lower(`pcm`),
+                        FfiConverterTypeInputFrameContext.lower(`context`),
+                        _status,
+                    )
+                }
+            },
+        )
 
     /**
      * 开始本采集上下文的环境测量。
      */
-    @Throws(InputPolicyException::class)override fun `beginNoiseCalibration`(`outputActive`: kotlin.Boolean)
-        =
-    callWithPointer {
-    uniffiRustCallWithError(InputPolicyException) { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_tunarengine_begin_noise_calibration(
-        it, FfiConverterBoolean.lower(`outputActive`),_status)
-}
-    }
-
-
-
+    @Throws(InputPolicyException::class)
+    override fun `beginNoiseCalibration`(`outputActive`: kotlin.Boolean) =
+        callWithPointer {
+            uniffiRustCallWithError(InputPolicyException) { _status ->
+                UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_tunarengine_begin_noise_calibration(
+                    it,
+                    FfiConverterBoolean.lower(`outputActive`),
+                    _status,
+                )
+            }
+        }
 
     /**
      * 当前校准阶段。
-     */override fun `calibrationStatus`(): CalibrationStatus {
-            return FfiConverterTypeCalibrationStatus.lift(
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_tunarengine_calibration_status(
-        it, _status)
-}
-    }
-    )
-    }
-
-
+     */
+    override fun `calibrationStatus`(): CalibrationStatus =
+        FfiConverterTypeCalibrationStatus.lift(
+            callWithPointer {
+                uniffiRustCall { _status ->
+                    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_tunarengine_calibration_status(it, _status)
+                }
+            },
+        )
 
     /**
      * 取消校准，保留同上下文旧值。
-     */override fun `cancelNoiseCalibration`()
-        =
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_tunarengine_cancel_noise_calibration(
-        it, _status)
-}
-    }
-
-
-
+     */
+    override fun `cancelNoiseCalibration`() =
+        callWithPointer {
+            uniffiRustCall { _status ->
+                UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_tunarengine_cancel_noise_calibration(it, _status)
+            }
+        }
 
     /**
      * 确认持续音调确为环境声。
      */
-    @Throws(InputPolicyException::class)override fun `confirmNoiseEnvironment`()
-        =
-    callWithPointer {
-    uniffiRustCallWithError(InputPolicyException) { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_tunarengine_confirm_noise_environment(
-        it, _status)
-}
-    }
-
-
-
+    @Throws(InputPolicyException::class)
+    override fun `confirmNoiseEnvironment`() =
+        callWithPointer {
+            uniffiRustCallWithError(InputPolicyException) { _status ->
+                UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_tunarengine_confirm_noise_environment(it, _status)
+            }
+        }
 
     /**
      * 输入一帧单声道 PCM（f32 [-1,1]，长度 ≥ 2048），返回音高事件；无效输入返回 None。
-     */override fun `feed`(`pcm`: List<kotlin.Float>): TunarEvent? {
-            return FfiConverterOptionalTypeTunarEvent.lift(
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_tunarengine_feed(
-        it, FfiConverterSequenceFloat.lower(`pcm`),_status)
-}
-    }
-    )
-    }
-
-
+     */
+    override fun `feed`(`pcm`: List<kotlin.Float>): TunarEvent? =
+        FfiConverterOptionalTypeTunarEvent.lift(
+            callWithPointer {
+                uniffiRustCall { _status ->
+                    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_tunarengine_feed(it, FfiConverterSequenceFloat.lower(`pcm`), _status)
+                }
+            },
+        )
 
     /**
      * 当前输入策略。
-     */override fun `inputPolicy`(): InputPolicy {
-            return FfiConverterTypeInputPolicy.lift(
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_tunarengine_input_policy(
-        it, _status)
-}
-    }
-    )
-    }
-
-
+     */
+    override fun `inputPolicy`(): InputPolicy =
+        FfiConverterTypeInputPolicy.lift(
+            callWithPointer {
+                uniffiRustCall { _status ->
+                    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_tunarengine_input_policy(it, _status)
+                }
+            },
+        )
 
     /**
      * 实时输入与环境状态。
-     */override fun `inputStatus`(): InputStatus {
-            return FfiConverterTypeInputStatus.lift(
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_tunarengine_input_status(
-        it, _status)
-}
-    }
-    )
-    }
-
-
+     */
+    override fun `inputStatus`(): InputStatus =
+        FfiConverterTypeInputStatus.lift(
+            callWithPointer {
+                uniffiRustCall { _status ->
+                    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_tunarengine_input_status(it, _status)
+                }
+            },
+        )
 
     /**
      * 列出当前 A4 与平均律在 80–1500Hz 内的全部固定音高。
-     */override fun `listReferenceTones`(): List<ReferenceTone> {
-            return FfiConverterSequenceTypeReferenceTone.lift(
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_tunarengine_list_reference_tones(
-        it, _status)
-}
-    }
-    )
-    }
-
-
+     */
+    override fun `listReferenceTones`(): List<ReferenceTone> =
+        FfiConverterSequenceTypeReferenceTone.lift(
+            callWithPointer {
+                uniffiRustCall { _status ->
+                    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_tunarengine_list_reference_tones(it, _status)
+                }
+            },
+        )
 
     /**
      * 供既有调音/乐器界面使用的同源呈现帧，实时测量另走analyze_input结果。
-     */override fun `presentationFrame`(): AnalysisFrame? {
-            return FfiConverterOptionalTypeAnalysisFrame.lift(
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_tunarengine_presentation_frame(
-        it, _status)
-}
-    }
-    )
-    }
-
-
+     */
+    override fun `presentationFrame`(): AnalysisFrame? =
+        FfiConverterOptionalTypeAnalysisFrame.lift(
+            callWithPointer {
+                uniffiRustCall { _status ->
+                    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_tunarengine_presentation_frame(it, _status)
+                }
+            },
+        )
 
     /**
      * 输入中断，保持记录不受影响；瞬态与环境估计失效。
-     */override fun `resetInputContext`()
-        =
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_tunarengine_reset_input_context(
-        it, _status)
-}
-    }
-
-
-
+     */
+    override fun `resetInputContext`() =
+        callWithPointer {
+            uniffiRustCall { _status ->
+                UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_tunarengine_reset_input_context(it, _status)
+            }
+        }
 
     /**
      * 设置 A4 校准（收敛到 415–466Hz）。
-     */override fun `setA4`(`hz`: kotlin.Double)
-        =
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_tunarengine_set_a4(
-        it, FfiConverterDouble.lower(`hz`),_status)
-}
-    }
-
-
-
+     */
+    override fun `setA4`(`hz`: kotlin.Double) =
+        callWithPointer {
+            uniffiRustCall { _status ->
+                UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_tunarengine_set_a4(it, FfiConverterDouble.lower(`hz`), _status)
+            }
+        }
 
     /**
      * 设置输入策略，响应/保持不改变测量判定修订。
      */
-    @Throws(InputPolicyException::class)override fun `setInputPolicy`(`policy`: InputPolicy)
-        =
-    callWithPointer {
-    uniffiRustCallWithError(InputPolicyException) { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_tunarengine_set_input_policy(
-        it, FfiConverterTypeInputPolicy.lower(`policy`),_status)
-}
-    }
-
-
-
+    @Throws(InputPolicyException::class)
+    override fun `setInputPolicy`(`policy`: InputPolicy) =
+        callWithPointer {
+            uniffiRustCallWithError(InputPolicyException) { _status ->
+                UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_tunarengine_set_input_policy(
+                    it,
+                    FfiConverterTypeInputPolicy.lower(`policy`),
+                    _status,
+                )
+            }
+        }
 
     /**
      * 设置噪声门限（dBFS）。
-     */override fun `setNoiseGate`(`dbfs`: kotlin.Float)
-        =
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_tunarengine_set_noise_gate(
-        it, FfiConverterFloat.lower(`dbfs`),_status)
-}
-    }
-
-
-
+     */
+    override fun `setNoiseGate`(`dbfs`: kotlin.Float) =
+        callWithPointer {
+            uniffiRustCall { _status ->
+                UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_tunarengine_set_noise_gate(it, FfiConverterFloat.lower(`dbfs`), _status)
+            }
+        }
 
     /**
      * 设置唱名体系与调式。
-     */override fun `setSolfege`(`system`: SolfegeSystem, `key`: KeyMode)
-        =
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_tunarengine_set_solfege(
-        it, FfiConverterTypeSolfegeSystem.lower(`system`),FfiConverterTypeKeyMode.lower(`key`),_status)
-}
+     */
+    override fun `setSolfege`(
+        `system`: SolfegeSystem,
+        `key`: KeyMode,
+    ) = callWithPointer {
+        uniffiRustCall { _status ->
+            UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_tunarengine_set_solfege(
+                it,
+                FfiConverterTypeSolfegeSystem.lower(`system`),
+                FfiConverterTypeKeyMode.lower(`key`),
+                _status,
+            )
+        }
     }
-
-
-
 
     /**
      * 设置律制（N ∈ {12,19,24,31}；非法值忽略）。
-     */override fun `setTemperament`(`divisions`: kotlin.UByte)
-        =
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_tunarengine_set_temperament(
-        it, FfiConverterUByte.lower(`divisions`),_status)
-}
-    }
-
-
-
-
-
-
+     */
+    override fun `setTemperament`(`divisions`: kotlin.UByte) =
+        callWithPointer {
+            uniffiRustCall { _status ->
+                UniffiLib.INSTANCE.uniffi_tunar_core_fn_method_tunarengine_set_temperament(
+                    it,
+                    FfiConverterUByte.lower(`divisions`),
+                    _status,
+                )
+            }
+        }
 
     companion object
-
 }
 
 /**
  * @suppress
  */
-public object FfiConverterTypeTunarEngine: FfiConverter<TunarEngine, Pointer> {
+public object FfiConverterTypeTunarEngine : FfiConverter<TunarEngine, Pointer> {
+    override fun lower(value: TunarEngine): Pointer = value.uniffiClonePointer()
 
-    override fun lower(value: TunarEngine): Pointer {
-        return value.uniffiClonePointer()
-    }
-
-    override fun lift(value: Pointer): TunarEngine {
-        return TunarEngine(value)
-    }
+    override fun lift(value: Pointer): TunarEngine = TunarEngine(value)
 
     override fun read(buf: ByteBuffer): TunarEngine {
         // The Rust code always writes pointers as 8 bytes, and will
@@ -3719,19 +4057,20 @@ public object FfiConverterTypeTunarEngine: FfiConverter<TunarEngine, Pointer> {
 
     override fun allocationSize(value: TunarEngine) = 8UL
 
-    override fun write(value: TunarEngine, buf: ByteBuffer) {
+    override fun write(
+        value: TunarEngine,
+        buf: ByteBuffer,
+    ) {
         // The Rust code always expects pointers written as 8 bytes,
         // and will fail to compile if they don't fit.
         buf.putLong(Pointer.nativeValue(lower(value)))
     }
 }
 
-
-
 /**
  * 一次完整分析帧（v4 新增）：feed 事件 + 频谱 + 泛音 + 和弦。
  */
-data class AnalysisFrame (
+data class AnalysisFrame(
     /**
      * 同 feed 语义（无效输入为 None）。
      */
@@ -3795,18 +4134,17 @@ data class AnalysisFrame (
     /**
      * 可信测量频率；显示平滑之前，失效时为空。
      */
-    var `measuredFreqHz`: kotlin.Double?
+    var `measuredFreqHz`: kotlin.Double?,
 ) {
-
     companion object
 }
 
 /**
  * @suppress
  */
-public object FfiConverterTypeAnalysisFrame: FfiConverterRustBuffer<AnalysisFrame> {
-    override fun read(buf: ByteBuffer): AnalysisFrame {
-        return AnalysisFrame(
+public object FfiConverterTypeAnalysisFrame : FfiConverterRustBuffer<AnalysisFrame> {
+    override fun read(buf: ByteBuffer): AnalysisFrame =
+        AnalysisFrame(
             FfiConverterOptionalTypeTunarEvent.read(buf),
             FfiConverterSequenceFloat.read(buf),
             FfiConverterSequenceFloat.read(buf),
@@ -3824,53 +4162,54 @@ public object FfiConverterTypeAnalysisFrame: FfiConverterRustBuffer<AnalysisFram
             FfiConverterOptionalTypeInputDiagnostics.read(buf),
             FfiConverterOptionalDouble.read(buf),
         )
-    }
 
-    override fun allocationSize(value: AnalysisFrame) = (
+    override fun allocationSize(value: AnalysisFrame) =
+        (
             FfiConverterOptionalTypeTunarEvent.allocationSize(value.`tuner`) +
-            FfiConverterSequenceFloat.allocationSize(value.`spectrumDb`) +
-            FfiConverterSequenceFloat.allocationSize(value.`wideSpectrumDb`) +
-            FfiConverterDouble.allocationSize(value.`wideSpectrumMaxHz`) +
-            FfiConverterSequenceFloat.allocationSize(value.`waveformMin`) +
-            FfiConverterSequenceFloat.allocationSize(value.`waveformMax`) +
-            FfiConverterULong.allocationSize(value.`samplePosition`) +
-            FfiConverterDouble.allocationSize(value.`sampleRateHz`) +
-            FfiConverterSequenceTypePartial.allocationSize(value.`partials`) +
-            FfiConverterOptionalString.allocationSize(value.`chord`) +
-            FfiConverterTypeSignalState.allocationSize(value.`signalState`) +
-            FfiConverterFloat.allocationSize(value.`inputLevelDbfs`) +
-            FfiConverterFloat.allocationSize(value.`displayStrength`) +
-            FfiConverterBoolean.allocationSize(value.`isHeld`) +
-            FfiConverterOptionalTypeInputDiagnostics.allocationSize(value.`inputDiagnostics`) +
-            FfiConverterOptionalDouble.allocationSize(value.`measuredFreqHz`)
-    )
+                FfiConverterSequenceFloat.allocationSize(value.`spectrumDb`) +
+                FfiConverterSequenceFloat.allocationSize(value.`wideSpectrumDb`) +
+                FfiConverterDouble.allocationSize(value.`wideSpectrumMaxHz`) +
+                FfiConverterSequenceFloat.allocationSize(value.`waveformMin`) +
+                FfiConverterSequenceFloat.allocationSize(value.`waveformMax`) +
+                FfiConverterULong.allocationSize(value.`samplePosition`) +
+                FfiConverterDouble.allocationSize(value.`sampleRateHz`) +
+                FfiConverterSequenceTypePartial.allocationSize(value.`partials`) +
+                FfiConverterOptionalString.allocationSize(value.`chord`) +
+                FfiConverterTypeSignalState.allocationSize(value.`signalState`) +
+                FfiConverterFloat.allocationSize(value.`inputLevelDbfs`) +
+                FfiConverterFloat.allocationSize(value.`displayStrength`) +
+                FfiConverterBoolean.allocationSize(value.`isHeld`) +
+                FfiConverterOptionalTypeInputDiagnostics.allocationSize(value.`inputDiagnostics`) +
+                FfiConverterOptionalDouble.allocationSize(value.`measuredFreqHz`)
+        )
 
-    override fun write(value: AnalysisFrame, buf: ByteBuffer) {
-            FfiConverterOptionalTypeTunarEvent.write(value.`tuner`, buf)
-            FfiConverterSequenceFloat.write(value.`spectrumDb`, buf)
-            FfiConverterSequenceFloat.write(value.`wideSpectrumDb`, buf)
-            FfiConverterDouble.write(value.`wideSpectrumMaxHz`, buf)
-            FfiConverterSequenceFloat.write(value.`waveformMin`, buf)
-            FfiConverterSequenceFloat.write(value.`waveformMax`, buf)
-            FfiConverterULong.write(value.`samplePosition`, buf)
-            FfiConverterDouble.write(value.`sampleRateHz`, buf)
-            FfiConverterSequenceTypePartial.write(value.`partials`, buf)
-            FfiConverterOptionalString.write(value.`chord`, buf)
-            FfiConverterTypeSignalState.write(value.`signalState`, buf)
-            FfiConverterFloat.write(value.`inputLevelDbfs`, buf)
-            FfiConverterFloat.write(value.`displayStrength`, buf)
-            FfiConverterBoolean.write(value.`isHeld`, buf)
-            FfiConverterOptionalTypeInputDiagnostics.write(value.`inputDiagnostics`, buf)
-            FfiConverterOptionalDouble.write(value.`measuredFreqHz`, buf)
+    override fun write(
+        value: AnalysisFrame,
+        buf: ByteBuffer,
+    ) {
+        FfiConverterOptionalTypeTunarEvent.write(value.`tuner`, buf)
+        FfiConverterSequenceFloat.write(value.`spectrumDb`, buf)
+        FfiConverterSequenceFloat.write(value.`wideSpectrumDb`, buf)
+        FfiConverterDouble.write(value.`wideSpectrumMaxHz`, buf)
+        FfiConverterSequenceFloat.write(value.`waveformMin`, buf)
+        FfiConverterSequenceFloat.write(value.`waveformMax`, buf)
+        FfiConverterULong.write(value.`samplePosition`, buf)
+        FfiConverterDouble.write(value.`sampleRateHz`, buf)
+        FfiConverterSequenceTypePartial.write(value.`partials`, buf)
+        FfiConverterOptionalString.write(value.`chord`, buf)
+        FfiConverterTypeSignalState.write(value.`signalState`, buf)
+        FfiConverterFloat.write(value.`inputLevelDbfs`, buf)
+        FfiConverterFloat.write(value.`displayStrength`, buf)
+        FfiConverterBoolean.write(value.`isHeld`, buf)
+        FfiConverterOptionalTypeInputDiagnostics.write(value.`inputDiagnostics`, buf)
+        FfiConverterOptionalDouble.write(value.`measuredFreqHz`, buf)
     }
 }
-
-
 
 /**
  * 可呈现的校准状态。
  */
-data class CalibrationStatus (
+data class CalibrationStatus(
     /**
      * 阶段。
      */
@@ -3886,46 +4225,108 @@ data class CalibrationStatus (
     /**
      * 可恢复提示。
      */
-    var `reason`: kotlin.String
+    var `reason`: kotlin.String,
 ) {
-
     companion object
 }
 
 /**
  * @suppress
  */
-public object FfiConverterTypeCalibrationStatus: FfiConverterRustBuffer<CalibrationStatus> {
-    override fun read(buf: ByteBuffer): CalibrationStatus {
-        return CalibrationStatus(
+public object FfiConverterTypeCalibrationStatus : FfiConverterRustBuffer<CalibrationStatus> {
+    override fun read(buf: ByteBuffer): CalibrationStatus =
+        CalibrationStatus(
             FfiConverterTypeCalibrationState.read(buf),
             FfiConverterOptionalFloat.read(buf),
             FfiConverterDouble.read(buf),
             FfiConverterString.read(buf),
         )
-    }
 
-    override fun allocationSize(value: CalibrationStatus) = (
+    override fun allocationSize(value: CalibrationStatus) =
+        (
             FfiConverterTypeCalibrationState.allocationSize(value.`state`) +
-            FfiConverterOptionalFloat.allocationSize(value.`floorDbfs`) +
-            FfiConverterDouble.allocationSize(value.`elapsedSeconds`) +
-            FfiConverterString.allocationSize(value.`reason`)
-    )
+                FfiConverterOptionalFloat.allocationSize(value.`floorDbfs`) +
+                FfiConverterDouble.allocationSize(value.`elapsedSeconds`) +
+                FfiConverterString.allocationSize(value.`reason`)
+        )
 
-    override fun write(value: CalibrationStatus, buf: ByteBuffer) {
-            FfiConverterTypeCalibrationState.write(value.`state`, buf)
-            FfiConverterOptionalFloat.write(value.`floorDbfs`, buf)
-            FfiConverterDouble.write(value.`elapsedSeconds`, buf)
-            FfiConverterString.write(value.`reason`, buf)
+    override fun write(
+        value: CalibrationStatus,
+        buf: ByteBuffer,
+    ) {
+        FfiConverterTypeCalibrationState.write(value.`state`, buf)
+        FfiConverterOptionalFloat.write(value.`floorDbfs`, buf)
+        FfiConverterDouble.write(value.`elapsedSeconds`, buf)
+        FfiConverterString.write(value.`reason`, buf)
     }
 }
 
+/**
+ * 实时计算得到的用户权益状态快照。
+ */
+data class EntitlementState(
+    /**
+     * 当前等级。
+     */
+    var `tier`: EntitlementTier,
+    /**
+     * 是否已买断永久 Pro。
+     */
+    var `lifetimeUnlocked`: kotlin.Boolean,
+    /**
+     * 试用过期时间戳（Unix epoch 秒）。
+     */
+    var `trialExpiresAtEpochSecs`: kotlin.ULong?,
+    /**
+     * 距试用到期的剩余秒数（仅 `Trial` 时 > 0）。
+     */
+    var `remainingTrialSeconds`: kotlin.ULong,
+    /**
+     * 是否允许展示商业广告（仅 `Free` 时为 true）。
+     */
+    var `adsEnabled`: kotlin.Boolean,
+) {
+    companion object
+}
 
+/**
+ * @suppress
+ */
+public object FfiConverterTypeEntitlementState : FfiConverterRustBuffer<EntitlementState> {
+    override fun read(buf: ByteBuffer): EntitlementState =
+        EntitlementState(
+            FfiConverterTypeEntitlementTier.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalULong.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+
+    override fun allocationSize(value: EntitlementState) =
+        (
+            FfiConverterTypeEntitlementTier.allocationSize(value.`tier`) +
+                FfiConverterBoolean.allocationSize(value.`lifetimeUnlocked`) +
+                FfiConverterOptionalULong.allocationSize(value.`trialExpiresAtEpochSecs`) +
+                FfiConverterULong.allocationSize(value.`remainingTrialSeconds`) +
+                FfiConverterBoolean.allocationSize(value.`adsEnabled`)
+        )
+
+    override fun write(
+        value: EntitlementState,
+        buf: ByteBuffer,
+    ) {
+        FfiConverterTypeEntitlementTier.write(value.`tier`, buf)
+        FfiConverterBoolean.write(value.`lifetimeUnlocked`, buf)
+        FfiConverterOptionalULong.write(value.`trialExpiresAtEpochSecs`, buf)
+        FfiConverterULong.write(value.`remainingTrialSeconds`, buf)
+        FfiConverterBoolean.write(value.`adsEnabled`, buf)
+    }
+}
 
 /**
  * 随同一个采样窗口发布的判定信息。
  */
-data class InputDiagnostics (
+data class InputDiagnostics(
     /**
      * 失效或提示原因。
      */
@@ -3953,18 +4354,17 @@ data class InputDiagnostics (
     /**
      * 当时保持偏好。
      */
-    var `hold`: HoldMode
+    var `hold`: HoldMode,
 ) {
-
     companion object
 }
 
 /**
  * @suppress
  */
-public object FfiConverterTypeInputDiagnostics: FfiConverterRustBuffer<InputDiagnostics> {
-    override fun read(buf: ByteBuffer): InputDiagnostics {
-        return InputDiagnostics(
+public object FfiConverterTypeInputDiagnostics : FfiConverterRustBuffer<InputDiagnostics> {
+    override fun read(buf: ByteBuffer): InputDiagnostics =
+        InputDiagnostics(
             FfiConverterTypeInputReason.read(buf),
             FfiConverterOptionalFloat.read(buf),
             FfiConverterFloat.read(buf),
@@ -3973,35 +4373,36 @@ public object FfiConverterTypeInputDiagnostics: FfiConverterRustBuffer<InputDiag
             FfiConverterTypeResponseMode.read(buf),
             FfiConverterTypeHoldMode.read(buf),
         )
-    }
 
-    override fun allocationSize(value: InputDiagnostics) = (
+    override fun allocationSize(value: InputDiagnostics) =
+        (
             FfiConverterTypeInputReason.allocationSize(value.`reason`) +
-            FfiConverterOptionalFloat.allocationSize(value.`clarity`) +
-            FfiConverterFloat.allocationSize(value.`clippedFraction`) +
-            FfiConverterTypeResolvedInputPolicy.allocationSize(value.`policy`) +
-            FfiConverterBoolean.allocationSize(value.`metronomeRisk`) +
-            FfiConverterTypeResponseMode.allocationSize(value.`response`) +
-            FfiConverterTypeHoldMode.allocationSize(value.`hold`)
-    )
+                FfiConverterOptionalFloat.allocationSize(value.`clarity`) +
+                FfiConverterFloat.allocationSize(value.`clippedFraction`) +
+                FfiConverterTypeResolvedInputPolicy.allocationSize(value.`policy`) +
+                FfiConverterBoolean.allocationSize(value.`metronomeRisk`) +
+                FfiConverterTypeResponseMode.allocationSize(value.`response`) +
+                FfiConverterTypeHoldMode.allocationSize(value.`hold`)
+        )
 
-    override fun write(value: InputDiagnostics, buf: ByteBuffer) {
-            FfiConverterTypeInputReason.write(value.`reason`, buf)
-            FfiConverterOptionalFloat.write(value.`clarity`, buf)
-            FfiConverterFloat.write(value.`clippedFraction`, buf)
-            FfiConverterTypeResolvedInputPolicy.write(value.`policy`, buf)
-            FfiConverterBoolean.write(value.`metronomeRisk`, buf)
-            FfiConverterTypeResponseMode.write(value.`response`, buf)
-            FfiConverterTypeHoldMode.write(value.`hold`, buf)
+    override fun write(
+        value: InputDiagnostics,
+        buf: ByteBuffer,
+    ) {
+        FfiConverterTypeInputReason.write(value.`reason`, buf)
+        FfiConverterOptionalFloat.write(value.`clarity`, buf)
+        FfiConverterFloat.write(value.`clippedFraction`, buf)
+        FfiConverterTypeResolvedInputPolicy.write(value.`policy`, buf)
+        FfiConverterBoolean.write(value.`metronomeRisk`, buf)
+        FfiConverterTypeResponseMode.write(value.`response`, buf)
+        FfiConverterTypeHoldMode.write(value.`hold`, buf)
     }
 }
-
-
 
 /**
  * 原生提供的实际帧末位置与输出上下文。
  */
-data class InputFrameContext (
+data class InputFrameContext(
     /**
      * 实际采样位置。
      */
@@ -4017,46 +4418,46 @@ data class InputFrameContext (
     /**
      * 本机节拍器活动。
      */
-    var `metronomeActive`: kotlin.Boolean
+    var `metronomeActive`: kotlin.Boolean,
 ) {
-
     companion object
 }
 
 /**
  * @suppress
  */
-public object FfiConverterTypeInputFrameContext: FfiConverterRustBuffer<InputFrameContext> {
-    override fun read(buf: ByteBuffer): InputFrameContext {
-        return InputFrameContext(
+public object FfiConverterTypeInputFrameContext : FfiConverterRustBuffer<InputFrameContext> {
+    override fun read(buf: ByteBuffer): InputFrameContext =
+        InputFrameContext(
             FfiConverterULong.read(buf),
             FfiConverterULong.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
         )
-    }
 
-    override fun allocationSize(value: InputFrameContext) = (
+    override fun allocationSize(value: InputFrameContext) =
+        (
             FfiConverterULong.allocationSize(value.`samplePosition`) +
-            FfiConverterULong.allocationSize(value.`captureGeneration`) +
-            FfiConverterBoolean.allocationSize(value.`referenceActive`) +
-            FfiConverterBoolean.allocationSize(value.`metronomeActive`)
-    )
+                FfiConverterULong.allocationSize(value.`captureGeneration`) +
+                FfiConverterBoolean.allocationSize(value.`referenceActive`) +
+                FfiConverterBoolean.allocationSize(value.`metronomeActive`)
+        )
 
-    override fun write(value: InputFrameContext, buf: ByteBuffer) {
-            FfiConverterULong.write(value.`samplePosition`, buf)
-            FfiConverterULong.write(value.`captureGeneration`, buf)
-            FfiConverterBoolean.write(value.`referenceActive`, buf)
-            FfiConverterBoolean.write(value.`metronomeActive`, buf)
+    override fun write(
+        value: InputFrameContext,
+        buf: ByteBuffer,
+    ) {
+        FfiConverterULong.write(value.`samplePosition`, buf)
+        FfiConverterULong.write(value.`captureGeneration`, buf)
+        FfiConverterBoolean.write(value.`referenceActive`, buf)
+        FfiConverterBoolean.write(value.`metronomeActive`, buf)
     }
 }
-
-
 
 /**
  * 持久化用户偏好；业务解析在core。
  */
-data class InputPolicy (
+data class InputPolicy(
     /**
      * 自动/手动。
      */
@@ -4080,18 +4481,17 @@ data class InputPolicy (
     /**
      * 断音保留。
      */
-    var `hold`: HoldMode
+    var `hold`: HoldMode,
 ) {
-
     companion object
 }
 
 /**
  * @suppress
  */
-public object FfiConverterTypeInputPolicy: FfiConverterRustBuffer<InputPolicy> {
-    override fun read(buf: ByteBuffer): InputPolicy {
-        return InputPolicy(
+public object FfiConverterTypeInputPolicy : FfiConverterRustBuffer<InputPolicy> {
+    override fun read(buf: ByteBuffer): InputPolicy =
+        InputPolicy(
             FfiConverterTypeGateMode.read(buf),
             FfiConverterTypeInputProfile.read(buf),
             FfiConverterFloat.read(buf),
@@ -4099,33 +4499,34 @@ public object FfiConverterTypeInputPolicy: FfiConverterRustBuffer<InputPolicy> {
             FfiConverterTypeResponseMode.read(buf),
             FfiConverterTypeHoldMode.read(buf),
         )
-    }
 
-    override fun allocationSize(value: InputPolicy) = (
+    override fun allocationSize(value: InputPolicy) =
+        (
             FfiConverterTypeGateMode.allocationSize(value.`gateMode`) +
-            FfiConverterTypeInputProfile.allocationSize(value.`profile`) +
-            FfiConverterFloat.allocationSize(value.`manualOpenDbfs`) +
-            FfiConverterFloat.allocationSize(value.`manualHysteresisDb`) +
-            FfiConverterTypeResponseMode.allocationSize(value.`response`) +
-            FfiConverterTypeHoldMode.allocationSize(value.`hold`)
-    )
+                FfiConverterTypeInputProfile.allocationSize(value.`profile`) +
+                FfiConverterFloat.allocationSize(value.`manualOpenDbfs`) +
+                FfiConverterFloat.allocationSize(value.`manualHysteresisDb`) +
+                FfiConverterTypeResponseMode.allocationSize(value.`response`) +
+                FfiConverterTypeHoldMode.allocationSize(value.`hold`)
+        )
 
-    override fun write(value: InputPolicy, buf: ByteBuffer) {
-            FfiConverterTypeGateMode.write(value.`gateMode`, buf)
-            FfiConverterTypeInputProfile.write(value.`profile`, buf)
-            FfiConverterFloat.write(value.`manualOpenDbfs`, buf)
-            FfiConverterFloat.write(value.`manualHysteresisDb`, buf)
-            FfiConverterTypeResponseMode.write(value.`response`, buf)
-            FfiConverterTypeHoldMode.write(value.`hold`, buf)
+    override fun write(
+        value: InputPolicy,
+        buf: ByteBuffer,
+    ) {
+        FfiConverterTypeGateMode.write(value.`gateMode`, buf)
+        FfiConverterTypeInputProfile.write(value.`profile`, buf)
+        FfiConverterFloat.write(value.`manualOpenDbfs`, buf)
+        FfiConverterFloat.write(value.`manualHysteresisDb`, buf)
+        FfiConverterTypeResponseMode.write(value.`response`, buf)
+        FfiConverterTypeHoldMode.write(value.`hold`, buf)
     }
 }
-
-
 
 /**
  * 整体实时输入状态，与保持卡分开。
  */
-data class InputStatus (
+data class InputStatus(
     /**
      * 是否有输入。
      */
@@ -4145,49 +4546,49 @@ data class InputStatus (
     /**
      * 含保护尾的本机输出，用于校准编排。
      */
-    var `outputActive`: kotlin.Boolean
+    var `outputActive`: kotlin.Boolean,
 ) {
-
     companion object
 }
 
 /**
  * @suppress
  */
-public object FfiConverterTypeInputStatus: FfiConverterRustBuffer<InputStatus> {
-    override fun read(buf: ByteBuffer): InputStatus {
-        return InputStatus(
+public object FfiConverterTypeInputStatus : FfiConverterRustBuffer<InputStatus> {
+    override fun read(buf: ByteBuffer): InputStatus =
+        InputStatus(
             FfiConverterBoolean.read(buf),
             FfiConverterFloat.read(buf),
             FfiConverterOptionalTypeInputDiagnostics.read(buf),
             FfiConverterTypeCalibrationStatus.read(buf),
             FfiConverterBoolean.read(buf),
         )
-    }
 
-    override fun allocationSize(value: InputStatus) = (
+    override fun allocationSize(value: InputStatus) =
+        (
             FfiConverterBoolean.allocationSize(value.`available`) +
-            FfiConverterFloat.allocationSize(value.`inputLevelDbfs`) +
-            FfiConverterOptionalTypeInputDiagnostics.allocationSize(value.`diagnostics`) +
-            FfiConverterTypeCalibrationStatus.allocationSize(value.`calibration`) +
-            FfiConverterBoolean.allocationSize(value.`outputActive`)
-    )
+                FfiConverterFloat.allocationSize(value.`inputLevelDbfs`) +
+                FfiConverterOptionalTypeInputDiagnostics.allocationSize(value.`diagnostics`) +
+                FfiConverterTypeCalibrationStatus.allocationSize(value.`calibration`) +
+                FfiConverterBoolean.allocationSize(value.`outputActive`)
+        )
 
-    override fun write(value: InputStatus, buf: ByteBuffer) {
-            FfiConverterBoolean.write(value.`available`, buf)
-            FfiConverterFloat.write(value.`inputLevelDbfs`, buf)
-            FfiConverterOptionalTypeInputDiagnostics.write(value.`diagnostics`, buf)
-            FfiConverterTypeCalibrationStatus.write(value.`calibration`, buf)
-            FfiConverterBoolean.write(value.`outputActive`, buf)
+    override fun write(
+        value: InputStatus,
+        buf: ByteBuffer,
+    ) {
+        FfiConverterBoolean.write(value.`available`, buf)
+        FfiConverterFloat.write(value.`inputLevelDbfs`, buf)
+        FfiConverterOptionalTypeInputDiagnostics.write(value.`diagnostics`, buf)
+        FfiConverterTypeCalibrationStatus.write(value.`calibration`, buf)
+        FfiConverterBoolean.write(value.`outputActive`, buf)
     }
 }
-
-
 
 /**
  * 乐器元数据。
  */
-data class Instrument (
+data class Instrument(
     /**
      * 乐器 id："guitar" | "ukulele" | "zhudi" | "dongxiao" | "shakuhachi" | "guqin"。
      */
@@ -4199,43 +4600,133 @@ data class Instrument (
     /**
      * 类别。
      */
-    var `kind`: InstrumentKind
+    var `kind`: InstrumentKind,
 ) {
-
     companion object
 }
 
 /**
  * @suppress
  */
-public object FfiConverterTypeInstrument: FfiConverterRustBuffer<Instrument> {
-    override fun read(buf: ByteBuffer): Instrument {
-        return Instrument(
+public object FfiConverterTypeInstrument : FfiConverterRustBuffer<Instrument> {
+    override fun read(buf: ByteBuffer): Instrument =
+        Instrument(
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterTypeInstrumentKind.read(buf),
         )
-    }
 
-    override fun allocationSize(value: Instrument) = (
+    override fun allocationSize(value: Instrument) =
+        (
             FfiConverterString.allocationSize(value.`id`) +
-            FfiConverterString.allocationSize(value.`displayName`) +
-            FfiConverterTypeInstrumentKind.allocationSize(value.`kind`)
-    )
+                FfiConverterString.allocationSize(value.`displayName`) +
+                FfiConverterTypeInstrumentKind.allocationSize(value.`kind`)
+        )
 
-    override fun write(value: Instrument, buf: ByteBuffer) {
-            FfiConverterString.write(value.`id`, buf)
-            FfiConverterString.write(value.`displayName`, buf)
-            FfiConverterTypeInstrumentKind.write(value.`kind`, buf)
+    override fun write(
+        value: Instrument,
+        buf: ByteBuffer,
+    ) {
+        FfiConverterString.write(value.`id`, buf)
+        FfiConverterString.write(value.`displayName`, buf)
+        FfiConverterTypeInstrumentKind.write(value.`kind`, buf)
     }
 }
 
+/**
+ * 一条音程比例参考项。
+ */
+data class IntervalReference(
+    /**
+     * 稳定 id。
+     */
+    var `id`: kotlin.String,
+    /**
+     * 中文音程名。
+     */
+    var `labelZh`: kotlin.String,
+    /**
+     * 英文音程名。
+     */
+    var `labelEn`: kotlin.String,
+    /**
+     * 比例字符串（如 `"3:2"`）。
+     */
+    var `ratioLabel`: kotlin.String,
+    /**
+     * 分子。
+     */
+    var `numerator`: kotlin.UInt,
+    /**
+     * 分母。
+     */
+    var `denominator`: kotlin.UInt,
+    /**
+     * 实际目标频率（Hz）。
+     */
+    var `frequencyHz`: kotlin.Double,
+    /**
+     * 最近 12-TET 音名。
+     */
+    var `nearestNoteName`: kotlin.String,
+    /**
+     * 相对十二平均律的音分差（正为偏高、负为偏低）。
+     */
+    var `centsVs12tet`: kotlin.Double,
+) {
+    companion object
+}
 
+/**
+ * @suppress
+ */
+public object FfiConverterTypeIntervalReference : FfiConverterRustBuffer<IntervalReference> {
+    override fun read(buf: ByteBuffer): IntervalReference =
+        IntervalReference(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterDouble.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterDouble.read(buf),
+        )
+
+    override fun allocationSize(value: IntervalReference) =
+        (
+            FfiConverterString.allocationSize(value.`id`) +
+                FfiConverterString.allocationSize(value.`labelZh`) +
+                FfiConverterString.allocationSize(value.`labelEn`) +
+                FfiConverterString.allocationSize(value.`ratioLabel`) +
+                FfiConverterUInt.allocationSize(value.`numerator`) +
+                FfiConverterUInt.allocationSize(value.`denominator`) +
+                FfiConverterDouble.allocationSize(value.`frequencyHz`) +
+                FfiConverterString.allocationSize(value.`nearestNoteName`) +
+                FfiConverterDouble.allocationSize(value.`centsVs12tet`)
+        )
+
+    override fun write(
+        value: IntervalReference,
+        buf: ByteBuffer,
+    ) {
+        FfiConverterString.write(value.`id`, buf)
+        FfiConverterString.write(value.`labelZh`, buf)
+        FfiConverterString.write(value.`labelEn`, buf)
+        FfiConverterString.write(value.`ratioLabel`, buf)
+        FfiConverterUInt.write(value.`numerator`, buf)
+        FfiConverterUInt.write(value.`denominator`, buf)
+        FfiConverterDouble.write(value.`frequencyHz`, buf)
+        FfiConverterString.write(value.`nearestNoteName`, buf)
+        FfiConverterDouble.write(value.`centsVs12tet`, buf)
+    }
+}
 
 /**
  * 调式（主音 + 调式类别）。
  */
-data class KeyMode (
+data class KeyMode(
     /**
      * 主音 pitch class（0-11，C=0）。
      */
@@ -4243,40 +4734,40 @@ data class KeyMode (
     /**
      * 调式类别。
      */
-    var `mode`: ModeKind
+    var `mode`: ModeKind,
 ) {
-
     companion object
 }
 
 /**
  * @suppress
  */
-public object FfiConverterTypeKeyMode: FfiConverterRustBuffer<KeyMode> {
-    override fun read(buf: ByteBuffer): KeyMode {
-        return KeyMode(
+public object FfiConverterTypeKeyMode : FfiConverterRustBuffer<KeyMode> {
+    override fun read(buf: ByteBuffer): KeyMode =
+        KeyMode(
             FfiConverterUByte.read(buf),
             FfiConverterTypeModeKind.read(buf),
         )
-    }
 
-    override fun allocationSize(value: KeyMode) = (
+    override fun allocationSize(value: KeyMode) =
+        (
             FfiConverterUByte.allocationSize(value.`tonicPc`) +
-            FfiConverterTypeModeKind.allocationSize(value.`mode`)
-    )
+                FfiConverterTypeModeKind.allocationSize(value.`mode`)
+        )
 
-    override fun write(value: KeyMode, buf: ByteBuffer) {
-            FfiConverterUByte.write(value.`tonicPc`, buf)
-            FfiConverterTypeModeKind.write(value.`mode`, buf)
+    override fun write(
+        value: KeyMode,
+        buf: ByteBuffer,
+    ) {
+        FfiConverterUByte.write(value.`tonicPc`, buf)
+        FfiConverterTypeModeKind.write(value.`mode`, buf)
     }
 }
-
-
 
 /**
  * 单列实时输入，不混入保持卡。
  */
-data class LiveInput (
+data class LiveInput(
     /**
      * RMS电平。
      */
@@ -4284,40 +4775,40 @@ data class LiveInput (
     /**
      * 同窗诊断。
      */
-    var `diagnostics`: InputDiagnostics
+    var `diagnostics`: InputDiagnostics,
 ) {
-
     companion object
 }
 
 /**
  * @suppress
  */
-public object FfiConverterTypeLiveInput: FfiConverterRustBuffer<LiveInput> {
-    override fun read(buf: ByteBuffer): LiveInput {
-        return LiveInput(
+public object FfiConverterTypeLiveInput : FfiConverterRustBuffer<LiveInput> {
+    override fun read(buf: ByteBuffer): LiveInput =
+        LiveInput(
             FfiConverterFloat.read(buf),
             FfiConverterTypeInputDiagnostics.read(buf),
         )
-    }
 
-    override fun allocationSize(value: LiveInput) = (
+    override fun allocationSize(value: LiveInput) =
+        (
             FfiConverterFloat.allocationSize(value.`inputLevelDbfs`) +
-            FfiConverterTypeInputDiagnostics.allocationSize(value.`diagnostics`)
-    )
+                FfiConverterTypeInputDiagnostics.allocationSize(value.`diagnostics`)
+        )
 
-    override fun write(value: LiveInput, buf: ByteBuffer) {
-            FfiConverterFloat.write(value.`inputLevelDbfs`, buf)
-            FfiConverterTypeInputDiagnostics.write(value.`diagnostics`, buf)
+    override fun write(
+        value: LiveInput,
+        buf: ByteBuffer,
+    ) {
+        FfiConverterFloat.write(value.`inputLevelDbfs`, buf)
+        FfiConverterTypeInputDiagnostics.write(value.`diagnostics`, buf)
     }
 }
-
-
 
 /**
  * 节拍器配置。
  */
-data class MetronomeConfig (
+data class MetronomeConfig(
     /**
      * 采样率（Hz）。
      */
@@ -4337,49 +4828,132 @@ data class MetronomeConfig (
     /**
      * 每拍重音型（长度 = beats_per_bar）。
      */
-    var `accents`: List<TickAccent>
+    var `accents`: List<TickAccent>,
 ) {
-
     companion object
 }
 
 /**
  * @suppress
  */
-public object FfiConverterTypeMetronomeConfig: FfiConverterRustBuffer<MetronomeConfig> {
-    override fun read(buf: ByteBuffer): MetronomeConfig {
-        return MetronomeConfig(
+public object FfiConverterTypeMetronomeConfig : FfiConverterRustBuffer<MetronomeConfig> {
+    override fun read(buf: ByteBuffer): MetronomeConfig =
+        MetronomeConfig(
             FfiConverterDouble.read(buf),
             FfiConverterDouble.read(buf),
             FfiConverterUByte.read(buf),
             FfiConverterUByte.read(buf),
             FfiConverterSequenceTypeTickAccent.read(buf),
         )
-    }
 
-    override fun allocationSize(value: MetronomeConfig) = (
+    override fun allocationSize(value: MetronomeConfig) =
+        (
             FfiConverterDouble.allocationSize(value.`sampleRate`) +
-            FfiConverterDouble.allocationSize(value.`bpm`) +
-            FfiConverterUByte.allocationSize(value.`beatsPerBar`) +
-            FfiConverterUByte.allocationSize(value.`beatUnit`) +
-            FfiConverterSequenceTypeTickAccent.allocationSize(value.`accents`)
-    )
+                FfiConverterDouble.allocationSize(value.`bpm`) +
+                FfiConverterUByte.allocationSize(value.`beatsPerBar`) +
+                FfiConverterUByte.allocationSize(value.`beatUnit`) +
+                FfiConverterSequenceTypeTickAccent.allocationSize(value.`accents`)
+        )
 
-    override fun write(value: MetronomeConfig, buf: ByteBuffer) {
-            FfiConverterDouble.write(value.`sampleRate`, buf)
-            FfiConverterDouble.write(value.`bpm`, buf)
-            FfiConverterUByte.write(value.`beatsPerBar`, buf)
-            FfiConverterUByte.write(value.`beatUnit`, buf)
-            FfiConverterSequenceTypeTickAccent.write(value.`accents`, buf)
+    override fun write(
+        value: MetronomeConfig,
+        buf: ByteBuffer,
+    ) {
+        FfiConverterDouble.write(value.`sampleRate`, buf)
+        FfiConverterDouble.write(value.`bpm`, buf)
+        FfiConverterUByte.write(value.`beatsPerBar`, buf)
+        FfiConverterUByte.write(value.`beatUnit`, buf)
+        FfiConverterSequenceTypeTickAccent.write(value.`accents`, buf)
     }
 }
 
+/**
+ * 一条可保存的节拍器预设。
+ */
+data class MetronomePreset(
+    /**
+     * 稳定标识（非空且在列表内唯一）。
+     */
+    var `id`: kotlin.String,
+    /**
+     * 显示名称（1–40 字符）。
+     */
+    var `name`: kotlin.String,
+    /**
+     * 速度（30–250 BPM）。
+     */
+    var `bpm`: kotlin.Double,
+    /**
+     * 每小节拍数（1–12）。
+     */
+    var `beatsPerBar`: kotlin.UByte,
+    /**
+     * 音符分母（2 | 4 | 8）。
+     */
+    var `beatUnit`: kotlin.UByte,
+    /**
+     * 各拍重音型（自动对齐 `beats_per_bar`）。
+     */
+    var `accents`: List<TickAccent>,
+    /**
+     * 重拍音色 id。
+     */
+    var `accentSoundId`: kotlin.String,
+    /**
+     * 弱拍音色 id。
+     */
+    var `normalSoundId`: kotlin.String,
+) {
+    companion object
+}
 
+/**
+ * @suppress
+ */
+public object FfiConverterTypeMetronomePreset : FfiConverterRustBuffer<MetronomePreset> {
+    override fun read(buf: ByteBuffer): MetronomePreset =
+        MetronomePreset(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterDouble.read(buf),
+            FfiConverterUByte.read(buf),
+            FfiConverterUByte.read(buf),
+            FfiConverterSequenceTypeTickAccent.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+
+    override fun allocationSize(value: MetronomePreset) =
+        (
+            FfiConverterString.allocationSize(value.`id`) +
+                FfiConverterString.allocationSize(value.`name`) +
+                FfiConverterDouble.allocationSize(value.`bpm`) +
+                FfiConverterUByte.allocationSize(value.`beatsPerBar`) +
+                FfiConverterUByte.allocationSize(value.`beatUnit`) +
+                FfiConverterSequenceTypeTickAccent.allocationSize(value.`accents`) +
+                FfiConverterString.allocationSize(value.`accentSoundId`) +
+                FfiConverterString.allocationSize(value.`normalSoundId`)
+        )
+
+    override fun write(
+        value: MetronomePreset,
+        buf: ByteBuffer,
+    ) {
+        FfiConverterString.write(value.`id`, buf)
+        FfiConverterString.write(value.`name`, buf)
+        FfiConverterDouble.write(value.`bpm`, buf)
+        FfiConverterUByte.write(value.`beatsPerBar`, buf)
+        FfiConverterUByte.write(value.`beatUnit`, buf)
+        FfiConverterSequenceTypeTickAccent.write(value.`accents`, buf)
+        FfiConverterString.write(value.`accentSoundId`, buf)
+        FfiConverterString.write(value.`normalSoundId`, buf)
+    }
+}
 
 /**
  * 停吹前300ms的时间加权摘要。
  */
-data class NoteSummary (
+data class NoteSummary(
     /**
      * 中位音分。
      */
@@ -4395,46 +4969,46 @@ data class NoteSummary (
     /**
      * 有效秒数。
      */
-    var `validSeconds`: kotlin.Double
+    var `validSeconds`: kotlin.Double,
 ) {
-
     companion object
 }
 
 /**
  * @suppress
  */
-public object FfiConverterTypeNoteSummary: FfiConverterRustBuffer<NoteSummary> {
-    override fun read(buf: ByteBuffer): NoteSummary {
-        return NoteSummary(
+public object FfiConverterTypeNoteSummary : FfiConverterRustBuffer<NoteSummary> {
+    override fun read(buf: ByteBuffer): NoteSummary =
+        NoteSummary(
             FfiConverterDouble.read(buf),
             FfiConverterDouble.read(buf),
             FfiConverterDouble.read(buf),
             FfiConverterDouble.read(buf),
         )
-    }
 
-    override fun allocationSize(value: NoteSummary) = (
+    override fun allocationSize(value: NoteSummary) =
+        (
             FfiConverterDouble.allocationSize(value.`medianCents`) +
-            FfiConverterDouble.allocationSize(value.`lowCents`) +
-            FfiConverterDouble.allocationSize(value.`highCents`) +
-            FfiConverterDouble.allocationSize(value.`validSeconds`)
-    )
+                FfiConverterDouble.allocationSize(value.`lowCents`) +
+                FfiConverterDouble.allocationSize(value.`highCents`) +
+                FfiConverterDouble.allocationSize(value.`validSeconds`)
+        )
 
-    override fun write(value: NoteSummary, buf: ByteBuffer) {
-            FfiConverterDouble.write(value.`medianCents`, buf)
-            FfiConverterDouble.write(value.`lowCents`, buf)
-            FfiConverterDouble.write(value.`highCents`, buf)
-            FfiConverterDouble.write(value.`validSeconds`, buf)
+    override fun write(
+        value: NoteSummary,
+        buf: ByteBuffer,
+    ) {
+        FfiConverterDouble.write(value.`medianCents`, buf)
+        FfiConverterDouble.write(value.`lowCents`, buf)
+        FfiConverterDouble.write(value.`highCents`, buf)
+        FfiConverterDouble.write(value.`validSeconds`, buf)
     }
 }
-
-
 
 /**
  * 一个泛音/独立音（v4 新增）。
  */
-data class Partial (
+data class Partial(
     /**
      * 频率（Hz）。
      */
@@ -4454,49 +5028,49 @@ data class Partial (
     /**
      * 独立音时相对最近 12-TET 音的 cents。
      */
-    var `centsOff`: kotlin.Double
+    var `centsOff`: kotlin.Double,
 ) {
-
     companion object
 }
 
 /**
  * @suppress
  */
-public object FfiConverterTypePartial: FfiConverterRustBuffer<Partial> {
-    override fun read(buf: ByteBuffer): Partial {
-        return Partial(
+public object FfiConverterTypePartial : FfiConverterRustBuffer<Partial> {
+    override fun read(buf: ByteBuffer): Partial =
+        Partial(
             FfiConverterDouble.read(buf),
             FfiConverterFloat.read(buf),
             FfiConverterUByte.read(buf),
             FfiConverterString.read(buf),
             FfiConverterDouble.read(buf),
         )
-    }
 
-    override fun allocationSize(value: Partial) = (
+    override fun allocationSize(value: Partial) =
+        (
             FfiConverterDouble.allocationSize(value.`freqHz`) +
-            FfiConverterFloat.allocationSize(value.`magnitudeDb`) +
-            FfiConverterUByte.allocationSize(value.`harmonicIndex`) +
-            FfiConverterString.allocationSize(value.`noteName`) +
-            FfiConverterDouble.allocationSize(value.`centsOff`)
-    )
+                FfiConverterFloat.allocationSize(value.`magnitudeDb`) +
+                FfiConverterUByte.allocationSize(value.`harmonicIndex`) +
+                FfiConverterString.allocationSize(value.`noteName`) +
+                FfiConverterDouble.allocationSize(value.`centsOff`)
+        )
 
-    override fun write(value: Partial, buf: ByteBuffer) {
-            FfiConverterDouble.write(value.`freqHz`, buf)
-            FfiConverterFloat.write(value.`magnitudeDb`, buf)
-            FfiConverterUByte.write(value.`harmonicIndex`, buf)
-            FfiConverterString.write(value.`noteName`, buf)
-            FfiConverterDouble.write(value.`centsOff`, buf)
+    override fun write(
+        value: Partial,
+        buf: ByteBuffer,
+    ) {
+        FfiConverterDouble.write(value.`freqHz`, buf)
+        FfiConverterFloat.write(value.`magnitudeDb`, buf)
+        FfiConverterUByte.write(value.`harmonicIndex`, buf)
+        FfiConverterString.write(value.`noteName`, buf)
+        FfiConverterDouble.write(value.`centsOff`, buf)
     }
 }
-
-
 
 /**
  * 可叠加的频谱；真实测量桶，无额外FFT。
  */
-data class PracticeComparison (
+data class PracticeComparison(
     /**
      * 当前曲线。
      */
@@ -4508,43 +5082,43 @@ data class PracticeComparison (
     /**
      * 是否相对峰值归一化。
      */
-    var `normalized`: kotlin.Boolean
+    var `normalized`: kotlin.Boolean,
 ) {
-
     companion object
 }
 
 /**
  * @suppress
  */
-public object FfiConverterTypePracticeComparison: FfiConverterRustBuffer<PracticeComparison> {
-    override fun read(buf: ByteBuffer): PracticeComparison {
-        return PracticeComparison(
+public object FfiConverterTypePracticeComparison : FfiConverterRustBuffer<PracticeComparison> {
+    override fun read(buf: ByteBuffer): PracticeComparison =
+        PracticeComparison(
             FfiConverterSequenceFloat.read(buf),
             FfiConverterSequenceFloat.read(buf),
             FfiConverterBoolean.read(buf),
         )
-    }
 
-    override fun allocationSize(value: PracticeComparison) = (
+    override fun allocationSize(value: PracticeComparison) =
+        (
             FfiConverterSequenceFloat.allocationSize(value.`current`) +
-            FfiConverterSequenceFloat.allocationSize(value.`reference`) +
-            FfiConverterBoolean.allocationSize(value.`normalized`)
-    )
+                FfiConverterSequenceFloat.allocationSize(value.`reference`) +
+                FfiConverterBoolean.allocationSize(value.`normalized`)
+        )
 
-    override fun write(value: PracticeComparison, buf: ByteBuffer) {
-            FfiConverterSequenceFloat.write(value.`current`, buf)
-            FfiConverterSequenceFloat.write(value.`reference`, buf)
-            FfiConverterBoolean.write(value.`normalized`, buf)
+    override fun write(
+        value: PracticeComparison,
+        buf: ByteBuffer,
+    ) {
+        FfiConverterSequenceFloat.write(value.`current`, buf)
+        FfiConverterSequenceFloat.write(value.`reference`, buf)
+        FfiConverterBoolean.write(value.`normalized`, buf)
     }
 }
-
-
 
 /**
  * 不可变保存到配置段的目标与演奏上下文。
  */
-data class PracticeConfig (
+data class PracticeConfig(
     /**
      * A4基准，415–466Hz。
      */
@@ -4584,18 +5158,17 @@ data class PracticeConfig (
     /**
      * 准音容差。
      */
-    var `toleranceCents`: kotlin.Double
+    var `toleranceCents`: kotlin.Double,
 ) {
-
     companion object
 }
 
 /**
  * @suppress
  */
-public object FfiConverterTypePracticeConfig: FfiConverterRustBuffer<PracticeConfig> {
-    override fun read(buf: ByteBuffer): PracticeConfig {
-        return PracticeConfig(
+public object FfiConverterTypePracticeConfig : FfiConverterRustBuffer<PracticeConfig> {
+    override fun read(buf: ByteBuffer): PracticeConfig =
+        PracticeConfig(
             FfiConverterDouble.read(buf),
             FfiConverterUByte.read(buf),
             FfiConverterOptionalInt.read(buf),
@@ -4607,41 +5180,42 @@ public object FfiConverterTypePracticeConfig: FfiConverterRustBuffer<PracticeCon
             FfiConverterOptionalInt.read(buf),
             FfiConverterDouble.read(buf),
         )
-    }
 
-    override fun allocationSize(value: PracticeConfig) = (
+    override fun allocationSize(value: PracticeConfig) =
+        (
             FfiConverterDouble.allocationSize(value.`a4Hz`) +
-            FfiConverterUByte.allocationSize(value.`temperament`) +
-            FfiConverterOptionalInt.allocationSize(value.`targetStep`) +
-            FfiConverterOptionalInt.allocationSize(value.`targetMidi`) +
-            FfiConverterOptionalDouble.allocationSize(value.`targetHz`) +
-            FfiConverterString.allocationSize(value.`targetName`) +
-            FfiConverterString.allocationSize(value.`instrumentId`) +
-            FfiConverterString.allocationSize(value.`variantId`) +
-            FfiConverterOptionalInt.allocationSize(value.`fingeringId`) +
-            FfiConverterDouble.allocationSize(value.`toleranceCents`)
-    )
+                FfiConverterUByte.allocationSize(value.`temperament`) +
+                FfiConverterOptionalInt.allocationSize(value.`targetStep`) +
+                FfiConverterOptionalInt.allocationSize(value.`targetMidi`) +
+                FfiConverterOptionalDouble.allocationSize(value.`targetHz`) +
+                FfiConverterString.allocationSize(value.`targetName`) +
+                FfiConverterString.allocationSize(value.`instrumentId`) +
+                FfiConverterString.allocationSize(value.`variantId`) +
+                FfiConverterOptionalInt.allocationSize(value.`fingeringId`) +
+                FfiConverterDouble.allocationSize(value.`toleranceCents`)
+        )
 
-    override fun write(value: PracticeConfig, buf: ByteBuffer) {
-            FfiConverterDouble.write(value.`a4Hz`, buf)
-            FfiConverterUByte.write(value.`temperament`, buf)
-            FfiConverterOptionalInt.write(value.`targetStep`, buf)
-            FfiConverterOptionalInt.write(value.`targetMidi`, buf)
-            FfiConverterOptionalDouble.write(value.`targetHz`, buf)
-            FfiConverterString.write(value.`targetName`, buf)
-            FfiConverterString.write(value.`instrumentId`, buf)
-            FfiConverterString.write(value.`variantId`, buf)
-            FfiConverterOptionalInt.write(value.`fingeringId`, buf)
-            FfiConverterDouble.write(value.`toleranceCents`, buf)
+    override fun write(
+        value: PracticeConfig,
+        buf: ByteBuffer,
+    ) {
+        FfiConverterDouble.write(value.`a4Hz`, buf)
+        FfiConverterUByte.write(value.`temperament`, buf)
+        FfiConverterOptionalInt.write(value.`targetStep`, buf)
+        FfiConverterOptionalInt.write(value.`targetMidi`, buf)
+        FfiConverterOptionalDouble.write(value.`targetHz`, buf)
+        FfiConverterString.write(value.`targetName`, buf)
+        FfiConverterString.write(value.`instrumentId`, buf)
+        FfiConverterString.write(value.`variantId`, buf)
+        FfiConverterOptionalInt.write(value.`fingeringId`, buf)
+        FfiConverterDouble.write(value.`toleranceCents`, buf)
     }
 }
-
-
 
 /**
  * 同一分析帧的完整测量快照。
  */
-data class PracticePoint (
+data class PracticePoint(
     /**
      * 是否来自未显示平滑的可信测量。
      */
@@ -4685,18 +5259,17 @@ data class PracticePoint (
     /**
      * 可用于演奏统计的真实追踪点。
      */
-    var `valid`: kotlin.Boolean
+    var `valid`: kotlin.Boolean,
 ) {
-
     companion object
 }
 
 /**
  * @suppress
  */
-public object FfiConverterTypePracticePoint: FfiConverterRustBuffer<PracticePoint> {
-    override fun read(buf: ByteBuffer): PracticePoint {
-        return PracticePoint(
+public object FfiConverterTypePracticePoint : FfiConverterRustBuffer<PracticePoint> {
+    override fun read(buf: ByteBuffer): PracticePoint =
+        PracticePoint(
             FfiConverterTypeMeasurementBasis.read(buf),
             FfiConverterULong.read(buf),
             FfiConverterUInt.read(buf),
@@ -4709,43 +5282,44 @@ public object FfiConverterTypePracticePoint: FfiConverterRustBuffer<PracticePoin
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
         )
-    }
 
-    override fun allocationSize(value: PracticePoint) = (
+    override fun allocationSize(value: PracticePoint) =
+        (
             FfiConverterTypeMeasurementBasis.allocationSize(value.`measurementBasis`) +
-            FfiConverterULong.allocationSize(value.`id`) +
-            FfiConverterUInt.allocationSize(value.`segmentId`) +
-            FfiConverterUInt.allocationSize(value.`configId`) +
-            FfiConverterDouble.allocationSize(value.`timeSeconds`) +
-            FfiConverterTypeAnalysisFrame.allocationSize(value.`frame`) +
-            FfiConverterOptionalDouble.allocationSize(value.`targetHz`) +
-            FfiConverterOptionalDouble.allocationSize(value.`cents`) +
-            FfiConverterString.allocationSize(value.`targetName`) +
-            FfiConverterBoolean.allocationSize(value.`referenceActive`) +
-            FfiConverterBoolean.allocationSize(value.`valid`)
-    )
+                FfiConverterULong.allocationSize(value.`id`) +
+                FfiConverterUInt.allocationSize(value.`segmentId`) +
+                FfiConverterUInt.allocationSize(value.`configId`) +
+                FfiConverterDouble.allocationSize(value.`timeSeconds`) +
+                FfiConverterTypeAnalysisFrame.allocationSize(value.`frame`) +
+                FfiConverterOptionalDouble.allocationSize(value.`targetHz`) +
+                FfiConverterOptionalDouble.allocationSize(value.`cents`) +
+                FfiConverterString.allocationSize(value.`targetName`) +
+                FfiConverterBoolean.allocationSize(value.`referenceActive`) +
+                FfiConverterBoolean.allocationSize(value.`valid`)
+        )
 
-    override fun write(value: PracticePoint, buf: ByteBuffer) {
-            FfiConverterTypeMeasurementBasis.write(value.`measurementBasis`, buf)
-            FfiConverterULong.write(value.`id`, buf)
-            FfiConverterUInt.write(value.`segmentId`, buf)
-            FfiConverterUInt.write(value.`configId`, buf)
-            FfiConverterDouble.write(value.`timeSeconds`, buf)
-            FfiConverterTypeAnalysisFrame.write(value.`frame`, buf)
-            FfiConverterOptionalDouble.write(value.`targetHz`, buf)
-            FfiConverterOptionalDouble.write(value.`cents`, buf)
-            FfiConverterString.write(value.`targetName`, buf)
-            FfiConverterBoolean.write(value.`referenceActive`, buf)
-            FfiConverterBoolean.write(value.`valid`, buf)
+    override fun write(
+        value: PracticePoint,
+        buf: ByteBuffer,
+    ) {
+        FfiConverterTypeMeasurementBasis.write(value.`measurementBasis`, buf)
+        FfiConverterULong.write(value.`id`, buf)
+        FfiConverterUInt.write(value.`segmentId`, buf)
+        FfiConverterUInt.write(value.`configId`, buf)
+        FfiConverterDouble.write(value.`timeSeconds`, buf)
+        FfiConverterTypeAnalysisFrame.write(value.`frame`, buf)
+        FfiConverterOptionalDouble.write(value.`targetHz`, buf)
+        FfiConverterOptionalDouble.write(value.`cents`, buf)
+        FfiConverterString.write(value.`targetName`, buf)
+        FfiConverterBoolean.write(value.`referenceActive`, buf)
+        FfiConverterBoolean.write(value.`valid`, buf)
     }
 }
-
-
 
 /**
  * 统一业务呈现，前端不自造保持计时。
  */
-data class PracticePresentation (
+data class PracticePresentation(
     /**
      * 显示来源。
      */
@@ -4773,18 +5347,17 @@ data class PracticePresentation (
     /**
      * 停吹摘要。
      */
-    var `summary`: NoteSummary?
+    var `summary`: NoteSummary?,
 ) {
-
     companion object
 }
 
 /**
  * @suppress
  */
-public object FfiConverterTypePracticePresentation: FfiConverterRustBuffer<PracticePresentation> {
-    override fun read(buf: ByteBuffer): PracticePresentation {
-        return PracticePresentation(
+public object FfiConverterTypePracticePresentation : FfiConverterRustBuffer<PracticePresentation> {
+    override fun read(buf: ByteBuffer): PracticePresentation =
+        PracticePresentation(
             FfiConverterTypePresentationSource.read(buf),
             FfiConverterOptionalDouble.read(buf),
             FfiConverterOptionalTypePracticePoint.read(buf),
@@ -4793,35 +5366,36 @@ public object FfiConverterTypePracticePresentation: FfiConverterRustBuffer<Pract
             FfiConverterOptionalDouble.read(buf),
             FfiConverterOptionalTypeNoteSummary.read(buf),
         )
-    }
 
-    override fun allocationSize(value: PracticePresentation) = (
+    override fun allocationSize(value: PracticePresentation) =
+        (
             FfiConverterTypePresentationSource.allocationSize(value.`source`) +
-            FfiConverterOptionalDouble.allocationSize(value.`displayCents`) +
-            FfiConverterOptionalTypePracticePoint.allocationSize(value.`measurement`) +
-            FfiConverterOptionalTypePracticePoint.allocationSize(value.`previousMeasurement`) +
-            FfiConverterOptionalTypeLiveInput.allocationSize(value.`liveInput`) +
-            FfiConverterOptionalDouble.allocationSize(value.`heldAgeSeconds`) +
-            FfiConverterOptionalTypeNoteSummary.allocationSize(value.`summary`)
-    )
+                FfiConverterOptionalDouble.allocationSize(value.`displayCents`) +
+                FfiConverterOptionalTypePracticePoint.allocationSize(value.`measurement`) +
+                FfiConverterOptionalTypePracticePoint.allocationSize(value.`previousMeasurement`) +
+                FfiConverterOptionalTypeLiveInput.allocationSize(value.`liveInput`) +
+                FfiConverterOptionalDouble.allocationSize(value.`heldAgeSeconds`) +
+                FfiConverterOptionalTypeNoteSummary.allocationSize(value.`summary`)
+        )
 
-    override fun write(value: PracticePresentation, buf: ByteBuffer) {
-            FfiConverterTypePresentationSource.write(value.`source`, buf)
-            FfiConverterOptionalDouble.write(value.`displayCents`, buf)
-            FfiConverterOptionalTypePracticePoint.write(value.`measurement`, buf)
-            FfiConverterOptionalTypePracticePoint.write(value.`previousMeasurement`, buf)
-            FfiConverterOptionalTypeLiveInput.write(value.`liveInput`, buf)
-            FfiConverterOptionalDouble.write(value.`heldAgeSeconds`, buf)
-            FfiConverterOptionalTypeNoteSummary.write(value.`summary`, buf)
+    override fun write(
+        value: PracticePresentation,
+        buf: ByteBuffer,
+    ) {
+        FfiConverterTypePresentationSource.write(value.`source`, buf)
+        FfiConverterOptionalDouble.write(value.`displayCents`, buf)
+        FfiConverterOptionalTypePracticePoint.write(value.`measurement`, buf)
+        FfiConverterOptionalTypePracticePoint.write(value.`previousMeasurement`, buf)
+        FfiConverterOptionalTypeLiveInput.write(value.`liveInput`, buf)
+        FfiConverterOptionalDouble.write(value.`heldAgeSeconds`, buf)
+        FfiConverterOptionalTypeNoteSummary.write(value.`summary`, buf)
     }
 }
-
-
 
 /**
  * 配置与引擎代次组成的不可变采集段。
  */
-data class PracticeSegment (
+data class PracticeSegment(
     /**
      * 当时实际输入判定条件；旧接口为空。
      */
@@ -4841,49 +5415,49 @@ data class PracticeSegment (
     /**
      * 当时配置。
      */
-    var `config`: PracticeConfig
+    var `config`: PracticeConfig,
 ) {
-
     companion object
 }
 
 /**
  * @suppress
  */
-public object FfiConverterTypePracticeSegment: FfiConverterRustBuffer<PracticeSegment> {
-    override fun read(buf: ByteBuffer): PracticeSegment {
-        return PracticeSegment(
+public object FfiConverterTypePracticeSegment : FfiConverterRustBuffer<PracticeSegment> {
+    override fun read(buf: ByteBuffer): PracticeSegment =
+        PracticeSegment(
             FfiConverterOptionalTypeResolvedInputPolicy.read(buf),
             FfiConverterUInt.read(buf),
             FfiConverterUInt.read(buf),
             FfiConverterULong.read(buf),
             FfiConverterTypePracticeConfig.read(buf),
         )
-    }
 
-    override fun allocationSize(value: PracticeSegment) = (
+    override fun allocationSize(value: PracticeSegment) =
+        (
             FfiConverterOptionalTypeResolvedInputPolicy.allocationSize(value.`inputPolicy`) +
-            FfiConverterUInt.allocationSize(value.`id`) +
-            FfiConverterUInt.allocationSize(value.`configId`) +
-            FfiConverterULong.allocationSize(value.`generation`) +
-            FfiConverterTypePracticeConfig.allocationSize(value.`config`)
-    )
+                FfiConverterUInt.allocationSize(value.`id`) +
+                FfiConverterUInt.allocationSize(value.`configId`) +
+                FfiConverterULong.allocationSize(value.`generation`) +
+                FfiConverterTypePracticeConfig.allocationSize(value.`config`)
+        )
 
-    override fun write(value: PracticeSegment, buf: ByteBuffer) {
-            FfiConverterOptionalTypeResolvedInputPolicy.write(value.`inputPolicy`, buf)
-            FfiConverterUInt.write(value.`id`, buf)
-            FfiConverterUInt.write(value.`configId`, buf)
-            FfiConverterULong.write(value.`generation`, buf)
-            FfiConverterTypePracticeConfig.write(value.`config`, buf)
+    override fun write(
+        value: PracticeSegment,
+        buf: ByteBuffer,
+    ) {
+        FfiConverterOptionalTypeResolvedInputPolicy.write(value.`inputPolicy`, buf)
+        FfiConverterUInt.write(value.`id`, buf)
+        FfiConverterUInt.write(value.`configId`, buf)
+        FfiConverterULong.write(value.`generation`, buf)
+        FfiConverterTypePracticeConfig.write(value.`config`, buf)
     }
 }
-
-
 
 /**
  * 独立命名比较样本。
  */
-data class PracticeSnapshot (
+data class PracticeSnapshot(
     /**
      * 样本身份。
      */
@@ -4899,46 +5473,46 @@ data class PracticeSnapshot (
     /**
      * 独立配置。
      */
-    var `config`: PracticeConfig
+    var `config`: PracticeConfig,
 ) {
-
     companion object
 }
 
 /**
  * @suppress
  */
-public object FfiConverterTypePracticeSnapshot: FfiConverterRustBuffer<PracticeSnapshot> {
-    override fun read(buf: ByteBuffer): PracticeSnapshot {
-        return PracticeSnapshot(
+public object FfiConverterTypePracticeSnapshot : FfiConverterRustBuffer<PracticeSnapshot> {
+    override fun read(buf: ByteBuffer): PracticeSnapshot =
+        PracticeSnapshot(
             FfiConverterUInt.read(buf),
             FfiConverterString.read(buf),
             FfiConverterTypePracticePoint.read(buf),
             FfiConverterTypePracticeConfig.read(buf),
         )
-    }
 
-    override fun allocationSize(value: PracticeSnapshot) = (
+    override fun allocationSize(value: PracticeSnapshot) =
+        (
             FfiConverterUInt.allocationSize(value.`id`) +
-            FfiConverterString.allocationSize(value.`name`) +
-            FfiConverterTypePracticePoint.allocationSize(value.`point`) +
-            FfiConverterTypePracticeConfig.allocationSize(value.`config`)
-    )
+                FfiConverterString.allocationSize(value.`name`) +
+                FfiConverterTypePracticePoint.allocationSize(value.`point`) +
+                FfiConverterTypePracticeConfig.allocationSize(value.`config`)
+        )
 
-    override fun write(value: PracticeSnapshot, buf: ByteBuffer) {
-            FfiConverterUInt.write(value.`id`, buf)
-            FfiConverterString.write(value.`name`, buf)
-            FfiConverterTypePracticePoint.write(value.`point`, buf)
-            FfiConverterTypePracticeConfig.write(value.`config`, buf)
+    override fun write(
+        value: PracticeSnapshot,
+        buf: ByteBuffer,
+    ) {
+        FfiConverterUInt.write(value.`id`, buf)
+        FfiConverterString.write(value.`name`, buf)
+        FfiConverterTypePracticePoint.write(value.`point`, buf)
+        FfiConverterTypePracticeConfig.write(value.`config`, buf)
     }
 }
-
-
 
 /**
  * 用于原生界面的小型状态。
  */
-data class PracticeStatus (
+data class PracticeStatus(
     /**
      * 记录状态。
      */
@@ -4974,18 +5548,17 @@ data class PracticeStatus (
     /**
      * 保存选区的终点。
      */
-    var `selectionEndId`: kotlin.ULong?
+    var `selectionEndId`: kotlin.ULong?,
 ) {
-
     companion object
 }
 
 /**
  * @suppress
  */
-public object FfiConverterTypePracticeStatus: FfiConverterRustBuffer<PracticeStatus> {
-    override fun read(buf: ByteBuffer): PracticeStatus {
-        return PracticeStatus(
+public object FfiConverterTypePracticeStatus : FfiConverterRustBuffer<PracticeStatus> {
+    override fun read(buf: ByteBuffer): PracticeStatus =
+        PracticeStatus(
             FfiConverterTypePracticeRecordingState.read(buf),
             FfiConverterUInt.read(buf),
             FfiConverterOptionalULong.read(buf),
@@ -4996,39 +5569,40 @@ public object FfiConverterTypePracticeStatus: FfiConverterRustBuffer<PracticeSta
             FfiConverterOptionalULong.read(buf),
             FfiConverterOptionalULong.read(buf),
         )
-    }
 
-    override fun allocationSize(value: PracticeStatus) = (
+    override fun allocationSize(value: PracticeStatus) =
+        (
             FfiConverterTypePracticeRecordingState.allocationSize(value.`state`) +
-            FfiConverterUInt.allocationSize(value.`count`) +
-            FfiConverterOptionalULong.allocationSize(value.`reviewId`) +
-            FfiConverterString.allocationSize(value.`reason`) +
-            FfiConverterULong.allocationSize(value.`payloadBytes`) +
-            FfiConverterUInt.allocationSize(value.`snapshotCount`) +
-            FfiConverterOptionalUInt.allocationSize(value.`baselineId`) +
-            FfiConverterOptionalULong.allocationSize(value.`selectionStartId`) +
-            FfiConverterOptionalULong.allocationSize(value.`selectionEndId`)
-    )
+                FfiConverterUInt.allocationSize(value.`count`) +
+                FfiConverterOptionalULong.allocationSize(value.`reviewId`) +
+                FfiConverterString.allocationSize(value.`reason`) +
+                FfiConverterULong.allocationSize(value.`payloadBytes`) +
+                FfiConverterUInt.allocationSize(value.`snapshotCount`) +
+                FfiConverterOptionalUInt.allocationSize(value.`baselineId`) +
+                FfiConverterOptionalULong.allocationSize(value.`selectionStartId`) +
+                FfiConverterOptionalULong.allocationSize(value.`selectionEndId`)
+        )
 
-    override fun write(value: PracticeStatus, buf: ByteBuffer) {
-            FfiConverterTypePracticeRecordingState.write(value.`state`, buf)
-            FfiConverterUInt.write(value.`count`, buf)
-            FfiConverterOptionalULong.write(value.`reviewId`, buf)
-            FfiConverterString.write(value.`reason`, buf)
-            FfiConverterULong.write(value.`payloadBytes`, buf)
-            FfiConverterUInt.write(value.`snapshotCount`, buf)
-            FfiConverterOptionalUInt.write(value.`baselineId`, buf)
-            FfiConverterOptionalULong.write(value.`selectionStartId`, buf)
-            FfiConverterOptionalULong.write(value.`selectionEndId`, buf)
+    override fun write(
+        value: PracticeStatus,
+        buf: ByteBuffer,
+    ) {
+        FfiConverterTypePracticeRecordingState.write(value.`state`, buf)
+        FfiConverterUInt.write(value.`count`, buf)
+        FfiConverterOptionalULong.write(value.`reviewId`, buf)
+        FfiConverterString.write(value.`reason`, buf)
+        FfiConverterULong.write(value.`payloadBytes`, buf)
+        FfiConverterUInt.write(value.`snapshotCount`, buf)
+        FfiConverterOptionalUInt.write(value.`baselineId`, buf)
+        FfiConverterOptionalULong.write(value.`selectionStartId`, buf)
+        FfiConverterOptionalULong.write(value.`selectionEndId`, buf)
     }
 }
-
-
 
 /**
  * 单一配置段的时间加权统计。
  */
-data class PracticeSummary (
+data class PracticeSummary(
     /**
      * 连续段。
      */
@@ -5068,18 +5642,17 @@ data class PracticeSummary (
     /**
      * 不足1秒或5点。
      */
-    var `insufficient`: kotlin.Boolean
+    var `insufficient`: kotlin.Boolean,
 ) {
-
     companion object
 }
 
 /**
  * @suppress
  */
-public object FfiConverterTypePracticeSummary: FfiConverterRustBuffer<PracticeSummary> {
-    override fun read(buf: ByteBuffer): PracticeSummary {
-        return PracticeSummary(
+public object FfiConverterTypePracticeSummary : FfiConverterRustBuffer<PracticeSummary> {
+    override fun read(buf: ByteBuffer): PracticeSummary =
+        PracticeSummary(
             FfiConverterUInt.read(buf),
             FfiConverterDouble.read(buf),
             FfiConverterDouble.read(buf),
@@ -5091,41 +5664,42 @@ public object FfiConverterTypePracticeSummary: FfiConverterRustBuffer<PracticeSu
             FfiConverterOptionalDouble.read(buf),
             FfiConverterBoolean.read(buf),
         )
-    }
 
-    override fun allocationSize(value: PracticeSummary) = (
+    override fun allocationSize(value: PracticeSummary) =
+        (
             FfiConverterUInt.allocationSize(value.`segmentId`) +
-            FfiConverterDouble.allocationSize(value.`startTime`) +
-            FfiConverterDouble.allocationSize(value.`endTime`) +
-            FfiConverterDouble.allocationSize(value.`validSeconds`) +
-            FfiConverterDouble.allocationSize(value.`coverage`) +
-            FfiConverterOptionalDouble.allocationSize(value.`medianCents`) +
-            FfiConverterOptionalDouble.allocationSize(value.`lowCents`) +
-            FfiConverterOptionalDouble.allocationSize(value.`highCents`) +
-            FfiConverterOptionalDouble.allocationSize(value.`accuracy`) +
-            FfiConverterBoolean.allocationSize(value.`insufficient`)
-    )
+                FfiConverterDouble.allocationSize(value.`startTime`) +
+                FfiConverterDouble.allocationSize(value.`endTime`) +
+                FfiConverterDouble.allocationSize(value.`validSeconds`) +
+                FfiConverterDouble.allocationSize(value.`coverage`) +
+                FfiConverterOptionalDouble.allocationSize(value.`medianCents`) +
+                FfiConverterOptionalDouble.allocationSize(value.`lowCents`) +
+                FfiConverterOptionalDouble.allocationSize(value.`highCents`) +
+                FfiConverterOptionalDouble.allocationSize(value.`accuracy`) +
+                FfiConverterBoolean.allocationSize(value.`insufficient`)
+        )
 
-    override fun write(value: PracticeSummary, buf: ByteBuffer) {
-            FfiConverterUInt.write(value.`segmentId`, buf)
-            FfiConverterDouble.write(value.`startTime`, buf)
-            FfiConverterDouble.write(value.`endTime`, buf)
-            FfiConverterDouble.write(value.`validSeconds`, buf)
-            FfiConverterDouble.write(value.`coverage`, buf)
-            FfiConverterOptionalDouble.write(value.`medianCents`, buf)
-            FfiConverterOptionalDouble.write(value.`lowCents`, buf)
-            FfiConverterOptionalDouble.write(value.`highCents`, buf)
-            FfiConverterOptionalDouble.write(value.`accuracy`, buf)
-            FfiConverterBoolean.write(value.`insufficient`, buf)
+    override fun write(
+        value: PracticeSummary,
+        buf: ByteBuffer,
+    ) {
+        FfiConverterUInt.write(value.`segmentId`, buf)
+        FfiConverterDouble.write(value.`startTime`, buf)
+        FfiConverterDouble.write(value.`endTime`, buf)
+        FfiConverterDouble.write(value.`validSeconds`, buf)
+        FfiConverterDouble.write(value.`coverage`, buf)
+        FfiConverterOptionalDouble.write(value.`medianCents`, buf)
+        FfiConverterOptionalDouble.write(value.`lowCents`, buf)
+        FfiConverterOptionalDouble.write(value.`highCents`, buf)
+        FfiConverterOptionalDouble.write(value.`accuracy`, buf)
+        FfiConverterBoolean.write(value.`insufficient`, buf)
     }
 }
-
-
 
 /**
  * 仅传输给时间轴的标量。
  */
-data class PracticeTracePoint (
+data class PracticeTracePoint(
     /**
      * 原测量身份。
      */
@@ -5153,18 +5727,17 @@ data class PracticeTracePoint (
     /**
      * 有效演奏点。
      */
-    var `valid`: kotlin.Boolean
+    var `valid`: kotlin.Boolean,
 ) {
-
     companion object
 }
 
 /**
  * @suppress
  */
-public object FfiConverterTypePracticeTracePoint: FfiConverterRustBuffer<PracticeTracePoint> {
-    override fun read(buf: ByteBuffer): PracticeTracePoint {
-        return PracticeTracePoint(
+public object FfiConverterTypePracticeTracePoint : FfiConverterRustBuffer<PracticeTracePoint> {
+    override fun read(buf: ByteBuffer): PracticeTracePoint =
+        PracticeTracePoint(
             FfiConverterULong.read(buf),
             FfiConverterUInt.read(buf),
             FfiConverterUInt.read(buf),
@@ -5173,35 +5746,126 @@ public object FfiConverterTypePracticeTracePoint: FfiConverterRustBuffer<Practic
             FfiConverterFloat.read(buf),
             FfiConverterBoolean.read(buf),
         )
-    }
 
-    override fun allocationSize(value: PracticeTracePoint) = (
+    override fun allocationSize(value: PracticeTracePoint) =
+        (
             FfiConverterULong.allocationSize(value.`id`) +
-            FfiConverterUInt.allocationSize(value.`segmentId`) +
-            FfiConverterUInt.allocationSize(value.`configId`) +
-            FfiConverterDouble.allocationSize(value.`timeSeconds`) +
-            FfiConverterOptionalDouble.allocationSize(value.`cents`) +
-            FfiConverterFloat.allocationSize(value.`inputDbfs`) +
-            FfiConverterBoolean.allocationSize(value.`valid`)
-    )
+                FfiConverterUInt.allocationSize(value.`segmentId`) +
+                FfiConverterUInt.allocationSize(value.`configId`) +
+                FfiConverterDouble.allocationSize(value.`timeSeconds`) +
+                FfiConverterOptionalDouble.allocationSize(value.`cents`) +
+                FfiConverterFloat.allocationSize(value.`inputDbfs`) +
+                FfiConverterBoolean.allocationSize(value.`valid`)
+        )
 
-    override fun write(value: PracticeTracePoint, buf: ByteBuffer) {
-            FfiConverterULong.write(value.`id`, buf)
-            FfiConverterUInt.write(value.`segmentId`, buf)
-            FfiConverterUInt.write(value.`configId`, buf)
-            FfiConverterDouble.write(value.`timeSeconds`, buf)
-            FfiConverterOptionalDouble.write(value.`cents`, buf)
-            FfiConverterFloat.write(value.`inputDbfs`, buf)
-            FfiConverterBoolean.write(value.`valid`, buf)
+    override fun write(
+        value: PracticeTracePoint,
+        buf: ByteBuffer,
+    ) {
+        FfiConverterULong.write(value.`id`, buf)
+        FfiConverterUInt.write(value.`segmentId`, buf)
+        FfiConverterUInt.write(value.`configId`, buf)
+        FfiConverterDouble.write(value.`timeSeconds`, buf)
+        FfiConverterOptionalDouble.write(value.`cents`, buf)
+        FfiConverterFloat.write(value.`inputDbfs`, buf)
+        FfiConverterBoolean.write(value.`valid`, buf)
     }
 }
 
+/**
+ * 单项 Pro 权益的中英双语说明目录项。
+ */
+data class ProFeatureSpec(
+    /**
+     * 对应枚举。
+     */
+    var `feature`: ProFeature,
+    /**
+     * 稳定字符串标识。
+     */
+    var `id`: kotlin.String,
+    /**
+     * 所属模块分类 id。
+     */
+    var `category`: kotlin.String,
+    /**
+     * 中文标题。
+     */
+    var `titleZh`: kotlin.String,
+    /**
+     * 英文标题。
+     */
+    var `titleEn`: kotlin.String,
+    /**
+     * 免费版边界中文说明。
+     */
+    var `freeSummaryZh`: kotlin.String,
+    /**
+     * 免费版边界英文说明。
+     */
+    var `freeSummaryEn`: kotlin.String,
+    /**
+     * Pro 版权益中文说明。
+     */
+    var `proSummaryZh`: kotlin.String,
+    /**
+     * Pro 版权益英文说明。
+     */
+    var `proSummaryEn`: kotlin.String,
+) {
+    companion object
+}
 
+/**
+ * @suppress
+ */
+public object FfiConverterTypeProFeatureSpec : FfiConverterRustBuffer<ProFeatureSpec> {
+    override fun read(buf: ByteBuffer): ProFeatureSpec =
+        ProFeatureSpec(
+            FfiConverterTypeProFeature.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+
+    override fun allocationSize(value: ProFeatureSpec) =
+        (
+            FfiConverterTypeProFeature.allocationSize(value.`feature`) +
+                FfiConverterString.allocationSize(value.`id`) +
+                FfiConverterString.allocationSize(value.`category`) +
+                FfiConverterString.allocationSize(value.`titleZh`) +
+                FfiConverterString.allocationSize(value.`titleEn`) +
+                FfiConverterString.allocationSize(value.`freeSummaryZh`) +
+                FfiConverterString.allocationSize(value.`freeSummaryEn`) +
+                FfiConverterString.allocationSize(value.`proSummaryZh`) +
+                FfiConverterString.allocationSize(value.`proSummaryEn`)
+        )
+
+    override fun write(
+        value: ProFeatureSpec,
+        buf: ByteBuffer,
+    ) {
+        FfiConverterTypeProFeature.write(value.`feature`, buf)
+        FfiConverterString.write(value.`id`, buf)
+        FfiConverterString.write(value.`category`, buf)
+        FfiConverterString.write(value.`titleZh`, buf)
+        FfiConverterString.write(value.`titleEn`, buf)
+        FfiConverterString.write(value.`freeSummaryZh`, buf)
+        FfiConverterString.write(value.`freeSummaryEn`, buf)
+        FfiConverterString.write(value.`proSummaryZh`, buf)
+        FfiConverterString.write(value.`proSummaryEn`, buf)
+    }
+}
 
 /**
  * 当前平均律中的一个可播放固定音高。
  */
-data class ReferenceTone (
+data class ReferenceTone(
     /**
      * 相对 A4 的平均律步数。
      */
@@ -5221,49 +5885,104 @@ data class ReferenceTone (
     /**
      * 相对该音名的音分差。
      */
-    var `centsFromNote`: kotlin.Double
+    var `centsFromNote`: kotlin.Double,
 ) {
-
     companion object
 }
 
 /**
  * @suppress
  */
-public object FfiConverterTypeReferenceTone: FfiConverterRustBuffer<ReferenceTone> {
-    override fun read(buf: ByteBuffer): ReferenceTone {
-        return ReferenceTone(
+public object FfiConverterTypeReferenceTone : FfiConverterRustBuffer<ReferenceTone> {
+    override fun read(buf: ByteBuffer): ReferenceTone =
+        ReferenceTone(
             FfiConverterInt.read(buf),
             FfiConverterDouble.read(buf),
             FfiConverterUByte.read(buf),
             FfiConverterString.read(buf),
             FfiConverterDouble.read(buf),
         )
-    }
 
-    override fun allocationSize(value: ReferenceTone) = (
+    override fun allocationSize(value: ReferenceTone) =
+        (
             FfiConverterInt.allocationSize(value.`stepFromA4`) +
-            FfiConverterDouble.allocationSize(value.`frequencyHz`) +
-            FfiConverterUByte.allocationSize(value.`temperament`) +
-            FfiConverterString.allocationSize(value.`noteName`) +
-            FfiConverterDouble.allocationSize(value.`centsFromNote`)
-    )
+                FfiConverterDouble.allocationSize(value.`frequencyHz`) +
+                FfiConverterUByte.allocationSize(value.`temperament`) +
+                FfiConverterString.allocationSize(value.`noteName`) +
+                FfiConverterDouble.allocationSize(value.`centsFromNote`)
+        )
 
-    override fun write(value: ReferenceTone, buf: ByteBuffer) {
-            FfiConverterInt.write(value.`stepFromA4`, buf)
-            FfiConverterDouble.write(value.`frequencyHz`, buf)
-            FfiConverterUByte.write(value.`temperament`, buf)
-            FfiConverterString.write(value.`noteName`, buf)
-            FfiConverterDouble.write(value.`centsFromNote`, buf)
+    override fun write(
+        value: ReferenceTone,
+        buf: ByteBuffer,
+    ) {
+        FfiConverterInt.write(value.`stepFromA4`, buf)
+        FfiConverterDouble.write(value.`frequencyHz`, buf)
+        FfiConverterUByte.write(value.`temperament`, buf)
+        FfiConverterString.write(value.`noteName`, buf)
+        FfiConverterDouble.write(value.`centsFromNote`, buf)
     }
 }
 
+/**
+ * 计算后的参考音抗混叠谐波增益配置。
+ */
+data class ReferenceToneProfile(
+    /**
+     * 目标基频（Hz）。
+     */
+    var `frequencyHz`: kotlin.Double,
+    /**
+     * 音色类别。
+     */
+    var `timbre`: ReferenceTimbre,
+    /**
+     * 钳制后的用户音量（0.05..=1.0）。
+     */
+    var `volume`: kotlin.Float,
+    /**
+     * 归一化并过滤混叠后的各次谐波增益（索引 0 为基频）。
+     */
+    var `harmonicGains`: List<kotlin.Float>,
+) {
+    companion object
+}
 
+/**
+ * @suppress
+ */
+public object FfiConverterTypeReferenceToneProfile : FfiConverterRustBuffer<ReferenceToneProfile> {
+    override fun read(buf: ByteBuffer): ReferenceToneProfile =
+        ReferenceToneProfile(
+            FfiConverterDouble.read(buf),
+            FfiConverterTypeReferenceTimbre.read(buf),
+            FfiConverterFloat.read(buf),
+            FfiConverterSequenceFloat.read(buf),
+        )
+
+    override fun allocationSize(value: ReferenceToneProfile) =
+        (
+            FfiConverterDouble.allocationSize(value.`frequencyHz`) +
+                FfiConverterTypeReferenceTimbre.allocationSize(value.`timbre`) +
+                FfiConverterFloat.allocationSize(value.`volume`) +
+                FfiConverterSequenceFloat.allocationSize(value.`harmonicGains`)
+        )
+
+    override fun write(
+        value: ReferenceToneProfile,
+        buf: ByteBuffer,
+    ) {
+        FfiConverterDouble.write(value.`frequencyHz`, buf)
+        FfiConverterTypeReferenceTimbre.write(value.`timbre`, buf)
+        FfiConverterFloat.write(value.`volume`, buf)
+        FfiConverterSequenceFloat.write(value.`harmonicGains`, buf)
+    }
+}
 
 /**
  * 一次 render 的输出。
  */
-data class RenderFrame (
+data class RenderFrame(
     /**
      * PCM（含混入的 tick 音色）。
      */
@@ -5271,40 +5990,40 @@ data class RenderFrame (
     /**
      * 本区间内的 tick 事件。
      */
-    var `ticks`: List<TickInfo>
+    var `ticks`: List<TickInfo>,
 ) {
-
     companion object
 }
 
 /**
  * @suppress
  */
-public object FfiConverterTypeRenderFrame: FfiConverterRustBuffer<RenderFrame> {
-    override fun read(buf: ByteBuffer): RenderFrame {
-        return RenderFrame(
+public object FfiConverterTypeRenderFrame : FfiConverterRustBuffer<RenderFrame> {
+    override fun read(buf: ByteBuffer): RenderFrame =
+        RenderFrame(
             FfiConverterSequenceFloat.read(buf),
             FfiConverterSequenceTypeTickInfo.read(buf),
         )
-    }
 
-    override fun allocationSize(value: RenderFrame) = (
+    override fun allocationSize(value: RenderFrame) =
+        (
             FfiConverterSequenceFloat.allocationSize(value.`samples`) +
-            FfiConverterSequenceTypeTickInfo.allocationSize(value.`ticks`)
-    )
+                FfiConverterSequenceTypeTickInfo.allocationSize(value.`ticks`)
+        )
 
-    override fun write(value: RenderFrame, buf: ByteBuffer) {
-            FfiConverterSequenceFloat.write(value.`samples`, buf)
-            FfiConverterSequenceTypeTickInfo.write(value.`ticks`, buf)
+    override fun write(
+        value: RenderFrame,
+        buf: ByteBuffer,
+    ) {
+        FfiConverterSequenceFloat.write(value.`samples`, buf)
+        FfiConverterSequenceTypeTickInfo.write(value.`ticks`, buf)
     }
 }
-
-
 
 /**
  * 不可变的已解析判定条件；不含呈现偏好。
  */
-data class ResolvedInputPolicy (
+data class ResolvedInputPolicy(
     /**
      * 算法策略版本。
      */
@@ -5344,18 +6063,17 @@ data class ResolvedInputPolicy (
     /**
      * 校准修订。
      */
-    var `calibrationRevision`: kotlin.UInt
+    var `calibrationRevision`: kotlin.UInt,
 ) {
-
     companion object
 }
 
 /**
  * @suppress
  */
-public object FfiConverterTypeResolvedInputPolicy: FfiConverterRustBuffer<ResolvedInputPolicy> {
-    override fun read(buf: ByteBuffer): ResolvedInputPolicy {
-        return ResolvedInputPolicy(
+public object FfiConverterTypeResolvedInputPolicy : FfiConverterRustBuffer<ResolvedInputPolicy> {
+    override fun read(buf: ByteBuffer): ResolvedInputPolicy =
+        ResolvedInputPolicy(
             FfiConverterUInt.read(buf),
             FfiConverterTypeGateMode.read(buf),
             FfiConverterTypeInputProfile.read(buf),
@@ -5367,41 +6085,42 @@ public object FfiConverterTypeResolvedInputPolicy: FfiConverterRustBuffer<Resolv
             FfiConverterUInt.read(buf),
             FfiConverterUInt.read(buf),
         )
-    }
 
-    override fun allocationSize(value: ResolvedInputPolicy) = (
+    override fun allocationSize(value: ResolvedInputPolicy) =
+        (
             FfiConverterUInt.allocationSize(value.`policyVersion`) +
-            FfiConverterTypeGateMode.allocationSize(value.`gateMode`) +
-            FfiConverterTypeInputProfile.allocationSize(value.`profile`) +
-            FfiConverterFloat.allocationSize(value.`manualOpenDbfs`) +
-            FfiConverterFloat.allocationSize(value.`manualHysteresisDb`) +
-            FfiConverterFloat.allocationSize(value.`openDbfs`) +
-            FfiConverterFloat.allocationSize(value.`closeDbfs`) +
-            FfiConverterOptionalFloat.allocationSize(value.`noiseFloorDbfs`) +
-            FfiConverterUInt.allocationSize(value.`policyRevision`) +
-            FfiConverterUInt.allocationSize(value.`calibrationRevision`)
-    )
+                FfiConverterTypeGateMode.allocationSize(value.`gateMode`) +
+                FfiConverterTypeInputProfile.allocationSize(value.`profile`) +
+                FfiConverterFloat.allocationSize(value.`manualOpenDbfs`) +
+                FfiConverterFloat.allocationSize(value.`manualHysteresisDb`) +
+                FfiConverterFloat.allocationSize(value.`openDbfs`) +
+                FfiConverterFloat.allocationSize(value.`closeDbfs`) +
+                FfiConverterOptionalFloat.allocationSize(value.`noiseFloorDbfs`) +
+                FfiConverterUInt.allocationSize(value.`policyRevision`) +
+                FfiConverterUInt.allocationSize(value.`calibrationRevision`)
+        )
 
-    override fun write(value: ResolvedInputPolicy, buf: ByteBuffer) {
-            FfiConverterUInt.write(value.`policyVersion`, buf)
-            FfiConverterTypeGateMode.write(value.`gateMode`, buf)
-            FfiConverterTypeInputProfile.write(value.`profile`, buf)
-            FfiConverterFloat.write(value.`manualOpenDbfs`, buf)
-            FfiConverterFloat.write(value.`manualHysteresisDb`, buf)
-            FfiConverterFloat.write(value.`openDbfs`, buf)
-            FfiConverterFloat.write(value.`closeDbfs`, buf)
-            FfiConverterOptionalFloat.write(value.`noiseFloorDbfs`, buf)
-            FfiConverterUInt.write(value.`policyRevision`, buf)
-            FfiConverterUInt.write(value.`calibrationRevision`, buf)
+    override fun write(
+        value: ResolvedInputPolicy,
+        buf: ByteBuffer,
+    ) {
+        FfiConverterUInt.write(value.`policyVersion`, buf)
+        FfiConverterTypeGateMode.write(value.`gateMode`, buf)
+        FfiConverterTypeInputProfile.write(value.`profile`, buf)
+        FfiConverterFloat.write(value.`manualOpenDbfs`, buf)
+        FfiConverterFloat.write(value.`manualHysteresisDb`, buf)
+        FfiConverterFloat.write(value.`openDbfs`, buf)
+        FfiConverterFloat.write(value.`closeDbfs`, buf)
+        FfiConverterOptionalFloat.write(value.`noiseFloorDbfs`, buf)
+        FfiConverterUInt.write(value.`policyRevision`, buf)
+        FfiConverterUInt.write(value.`calibrationRevision`, buf)
     }
 }
-
-
 
 /**
  * 一根弦的规格。
  */
-data class StringSpec (
+data class StringSpec(
     /**
      * 弦号（从 1 开始，含义见 spec-instruments）。
      */
@@ -5421,49 +6140,49 @@ data class StringSpec (
     /**
      * 唱名（按乐器习惯调的首调简谱）。
      */
-    var `solfege`: kotlin.String
+    var `solfege`: kotlin.String,
 ) {
-
     companion object
 }
 
 /**
  * @suppress
  */
-public object FfiConverterTypeStringSpec: FfiConverterRustBuffer<StringSpec> {
-    override fun read(buf: ByteBuffer): StringSpec {
-        return StringSpec(
+public object FfiConverterTypeStringSpec : FfiConverterRustBuffer<StringSpec> {
+    override fun read(buf: ByteBuffer): StringSpec =
+        StringSpec(
             FfiConverterUInt.read(buf),
             FfiConverterString.read(buf),
             FfiConverterInt.read(buf),
             FfiConverterDouble.read(buf),
             FfiConverterString.read(buf),
         )
-    }
 
-    override fun allocationSize(value: StringSpec) = (
+    override fun allocationSize(value: StringSpec) =
+        (
             FfiConverterUInt.allocationSize(value.`index`) +
-            FfiConverterString.allocationSize(value.`noteName`) +
-            FfiConverterInt.allocationSize(value.`midi`) +
-            FfiConverterDouble.allocationSize(value.`freqHz`) +
-            FfiConverterString.allocationSize(value.`solfege`)
-    )
+                FfiConverterString.allocationSize(value.`noteName`) +
+                FfiConverterInt.allocationSize(value.`midi`) +
+                FfiConverterDouble.allocationSize(value.`freqHz`) +
+                FfiConverterString.allocationSize(value.`solfege`)
+        )
 
-    override fun write(value: StringSpec, buf: ByteBuffer) {
-            FfiConverterUInt.write(value.`index`, buf)
-            FfiConverterString.write(value.`noteName`, buf)
-            FfiConverterInt.write(value.`midi`, buf)
-            FfiConverterDouble.write(value.`freqHz`, buf)
-            FfiConverterString.write(value.`solfege`, buf)
+    override fun write(
+        value: StringSpec,
+        buf: ByteBuffer,
+    ) {
+        FfiConverterUInt.write(value.`index`, buf)
+        FfiConverterString.write(value.`noteName`, buf)
+        FfiConverterInt.write(value.`midi`, buf)
+        FfiConverterDouble.write(value.`freqHz`, buf)
+        FfiConverterString.write(value.`solfege`, buf)
     }
 }
-
-
 
 /**
  * 一次 tick 事件。
  */
-data class TickInfo (
+data class TickInfo(
     /**
      * 相对本次 render 缓冲起点的采样偏移。
      */
@@ -5475,43 +6194,43 @@ data class TickInfo (
     /**
      * 重音型。
      */
-    var `accent`: TickAccent
+    var `accent`: TickAccent,
 ) {
-
     companion object
 }
 
 /**
  * @suppress
  */
-public object FfiConverterTypeTickInfo: FfiConverterRustBuffer<TickInfo> {
-    override fun read(buf: ByteBuffer): TickInfo {
-        return TickInfo(
+public object FfiConverterTypeTickInfo : FfiConverterRustBuffer<TickInfo> {
+    override fun read(buf: ByteBuffer): TickInfo =
+        TickInfo(
             FfiConverterULong.read(buf),
             FfiConverterUInt.read(buf),
             FfiConverterTypeTickAccent.read(buf),
         )
-    }
 
-    override fun allocationSize(value: TickInfo) = (
+    override fun allocationSize(value: TickInfo) =
+        (
             FfiConverterULong.allocationSize(value.`sampleOffset`) +
-            FfiConverterUInt.allocationSize(value.`beatIndex`) +
-            FfiConverterTypeTickAccent.allocationSize(value.`accent`)
-    )
+                FfiConverterUInt.allocationSize(value.`beatIndex`) +
+                FfiConverterTypeTickAccent.allocationSize(value.`accent`)
+        )
 
-    override fun write(value: TickInfo, buf: ByteBuffer) {
-            FfiConverterULong.write(value.`sampleOffset`, buf)
-            FfiConverterUInt.write(value.`beatIndex`, buf)
-            FfiConverterTypeTickAccent.write(value.`accent`, buf)
+    override fun write(
+        value: TickInfo,
+        buf: ByteBuffer,
+    ) {
+        FfiConverterULong.write(value.`sampleOffset`, buf)
+        FfiConverterUInt.write(value.`beatIndex`, buf)
+        FfiConverterTypeTickAccent.write(value.`accent`, buf)
     }
 }
-
-
 
 /**
  * 一档筒音唱名（筒音相对宫音的半音级）。
  */
-data class TongyinOption (
+data class TongyinOption(
     /**
      * 半音级 0–11（筒音 = 宫音 + degree 半音）。7=作5、0=作1、2=作2。
      */
@@ -5523,98 +6242,98 @@ data class TongyinOption (
     /**
      * 是否为该孔制的常用指法。
      */
-    var `common`: kotlin.Boolean
+    var `common`: kotlin.Boolean,
 ) {
-
     companion object
 }
 
 /**
  * @suppress
  */
-public object FfiConverterTypeTongyinOption: FfiConverterRustBuffer<TongyinOption> {
-    override fun read(buf: ByteBuffer): TongyinOption {
-        return TongyinOption(
+public object FfiConverterTypeTongyinOption : FfiConverterRustBuffer<TongyinOption> {
+    override fun read(buf: ByteBuffer): TongyinOption =
+        TongyinOption(
             FfiConverterUByte.read(buf),
             FfiConverterString.read(buf),
             FfiConverterBoolean.read(buf),
         )
-    }
 
-    override fun allocationSize(value: TongyinOption) = (
+    override fun allocationSize(value: TongyinOption) =
+        (
             FfiConverterUByte.allocationSize(value.`degree`) +
-            FfiConverterString.allocationSize(value.`solfege`) +
-            FfiConverterBoolean.allocationSize(value.`common`)
-    )
+                FfiConverterString.allocationSize(value.`solfege`) +
+                FfiConverterBoolean.allocationSize(value.`common`)
+        )
 
-    override fun write(value: TongyinOption, buf: ByteBuffer) {
-            FfiConverterUByte.write(value.`degree`, buf)
-            FfiConverterString.write(value.`solfege`, buf)
-            FfiConverterBoolean.write(value.`common`, buf)
+    override fun write(
+        value: TongyinOption,
+        buf: ByteBuffer,
+    ) {
+        FfiConverterUByte.write(value.`degree`, buf)
+        FfiConverterString.write(value.`solfege`, buf)
+        FfiConverterBoolean.write(value.`common`, buf)
     }
 }
-
-
 
 /**
  * 小工具页的一条固定音频（纯正弦波，频率不随 A4 校准变化）。
  */
-data class ToolTone (
+data class ToolTone(
     /**
-     * 稳定 id，如 "anti_motion_sickness"。
+     * 稳定 id，如 "acoustic_100hz"。
      */
     var `id`: kotlin.String,
     /**
-     * 显示名，如 "防晕车"。
+     * 显示名，如 "100Hz 低频纯音"。
      */
     var `displayName`: kotlin.String,
     /**
-     * 一行说明，如 "100Hz 纯正弦波"。
+     * 一行说明，如 "100Hz 固定纯正弦声学测试音"。
      */
     var `summary`: kotlin.String,
     /**
      * 正弦波频率（Hz）。
      */
-    var `frequencyHz`: kotlin.Double
+    var `frequencyHz`: kotlin.Double,
 ) {
-
     companion object
 }
 
 /**
  * @suppress
  */
-public object FfiConverterTypeToolTone: FfiConverterRustBuffer<ToolTone> {
-    override fun read(buf: ByteBuffer): ToolTone {
-        return ToolTone(
+public object FfiConverterTypeToolTone : FfiConverterRustBuffer<ToolTone> {
+    override fun read(buf: ByteBuffer): ToolTone =
+        ToolTone(
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterDouble.read(buf),
         )
-    }
 
-    override fun allocationSize(value: ToolTone) = (
+    override fun allocationSize(value: ToolTone) =
+        (
             FfiConverterString.allocationSize(value.`id`) +
-            FfiConverterString.allocationSize(value.`displayName`) +
-            FfiConverterString.allocationSize(value.`summary`) +
-            FfiConverterDouble.allocationSize(value.`frequencyHz`)
-    )
+                FfiConverterString.allocationSize(value.`displayName`) +
+                FfiConverterString.allocationSize(value.`summary`) +
+                FfiConverterDouble.allocationSize(value.`frequencyHz`)
+        )
 
-    override fun write(value: ToolTone, buf: ByteBuffer) {
-            FfiConverterString.write(value.`id`, buf)
-            FfiConverterString.write(value.`displayName`, buf)
-            FfiConverterString.write(value.`summary`, buf)
-            FfiConverterDouble.write(value.`frequencyHz`, buf)
+    override fun write(
+        value: ToolTone,
+        buf: ByteBuffer,
+    ) {
+        FfiConverterString.write(value.`id`, buf)
+        FfiConverterString.write(value.`displayName`, buf)
+        FfiConverterString.write(value.`summary`, buf)
+        FfiConverterDouble.write(value.`frequencyHz`, buf)
     }
 }
-
-
 
 /**
  * 调音器配置。
  */
-data class TunarConfig (
+data class TunarConfig(
     /**
      * 采样率（Hz）。
      */
@@ -5642,18 +6361,17 @@ data class TunarConfig (
     /**
      * N 平均律（12/19/24/31，默认 12；v4 新增）。
      */
-    var `temperament`: kotlin.UByte
+    var `temperament`: kotlin.UByte,
 ) {
-
     companion object
 }
 
 /**
  * @suppress
  */
-public object FfiConverterTypeTunarConfig: FfiConverterRustBuffer<TunarConfig> {
-    override fun read(buf: ByteBuffer): TunarConfig {
-        return TunarConfig(
+public object FfiConverterTypeTunarConfig : FfiConverterRustBuffer<TunarConfig> {
+    override fun read(buf: ByteBuffer): TunarConfig =
+        TunarConfig(
             FfiConverterDouble.read(buf),
             FfiConverterUInt.read(buf),
             FfiConverterDouble.read(buf),
@@ -5662,35 +6380,36 @@ public object FfiConverterTypeTunarConfig: FfiConverterRustBuffer<TunarConfig> {
             FfiConverterTypeKeyMode.read(buf),
             FfiConverterUByte.read(buf),
         )
-    }
 
-    override fun allocationSize(value: TunarConfig) = (
+    override fun allocationSize(value: TunarConfig) =
+        (
             FfiConverterDouble.allocationSize(value.`sampleRate`) +
-            FfiConverterUInt.allocationSize(value.`frameHopSamples`) +
-            FfiConverterDouble.allocationSize(value.`a4Hz`) +
-            FfiConverterFloat.allocationSize(value.`noiseGateDbfs`) +
-            FfiConverterTypeSolfegeSystem.allocationSize(value.`solfege`) +
-            FfiConverterTypeKeyMode.allocationSize(value.`key`) +
-            FfiConverterUByte.allocationSize(value.`temperament`)
-    )
+                FfiConverterUInt.allocationSize(value.`frameHopSamples`) +
+                FfiConverterDouble.allocationSize(value.`a4Hz`) +
+                FfiConverterFloat.allocationSize(value.`noiseGateDbfs`) +
+                FfiConverterTypeSolfegeSystem.allocationSize(value.`solfege`) +
+                FfiConverterTypeKeyMode.allocationSize(value.`key`) +
+                FfiConverterUByte.allocationSize(value.`temperament`)
+        )
 
-    override fun write(value: TunarConfig, buf: ByteBuffer) {
-            FfiConverterDouble.write(value.`sampleRate`, buf)
-            FfiConverterUInt.write(value.`frameHopSamples`, buf)
-            FfiConverterDouble.write(value.`a4Hz`, buf)
-            FfiConverterFloat.write(value.`noiseGateDbfs`, buf)
-            FfiConverterTypeSolfegeSystem.write(value.`solfege`, buf)
-            FfiConverterTypeKeyMode.write(value.`key`, buf)
-            FfiConverterUByte.write(value.`temperament`, buf)
+    override fun write(
+        value: TunarConfig,
+        buf: ByteBuffer,
+    ) {
+        FfiConverterDouble.write(value.`sampleRate`, buf)
+        FfiConverterUInt.write(value.`frameHopSamples`, buf)
+        FfiConverterDouble.write(value.`a4Hz`, buf)
+        FfiConverterFloat.write(value.`noiseGateDbfs`, buf)
+        FfiConverterTypeSolfegeSystem.write(value.`solfege`, buf)
+        FfiConverterTypeKeyMode.write(value.`key`, buf)
+        FfiConverterUByte.write(value.`temperament`, buf)
     }
 }
-
-
 
 /**
  * 一次音高事件。
  */
-data class TunarEvent (
+data class TunarEvent(
     /**
      * 平滑后频率（Hz）。
      */
@@ -5726,18 +6445,17 @@ data class TunarEvent (
     /**
      * 律制音分偏差 [-600/N, +600/N)。
      */
-    var `temperamentCents`: kotlin.Double
+    var `temperamentCents`: kotlin.Double,
 ) {
-
     companion object
 }
 
 /**
  * @suppress
  */
-public object FfiConverterTypeTunarEvent: FfiConverterRustBuffer<TunarEvent> {
-    override fun read(buf: ByteBuffer): TunarEvent {
-        return TunarEvent(
+public object FfiConverterTypeTunarEvent : FfiConverterRustBuffer<TunarEvent> {
+    override fun read(buf: ByteBuffer): TunarEvent =
+        TunarEvent(
             FfiConverterDouble.read(buf),
             FfiConverterString.read(buf),
             FfiConverterInt.read(buf),
@@ -5748,39 +6466,40 @@ public object FfiConverterTypeTunarEvent: FfiConverterRustBuffer<TunarEvent> {
             FfiConverterInt.read(buf),
             FfiConverterDouble.read(buf),
         )
-    }
 
-    override fun allocationSize(value: TunarEvent) = (
+    override fun allocationSize(value: TunarEvent) =
+        (
             FfiConverterDouble.allocationSize(value.`freqHz`) +
-            FfiConverterString.allocationSize(value.`noteName`) +
-            FfiConverterInt.allocationSize(value.`midi`) +
-            FfiConverterDouble.allocationSize(value.`centsOff`) +
-            FfiConverterFloat.allocationSize(value.`clarity`) +
-            FfiConverterString.allocationSize(value.`solfege`) +
-            FfiConverterUByte.allocationSize(value.`temperament`) +
-            FfiConverterInt.allocationSize(value.`temperamentStep`) +
-            FfiConverterDouble.allocationSize(value.`temperamentCents`)
-    )
+                FfiConverterString.allocationSize(value.`noteName`) +
+                FfiConverterInt.allocationSize(value.`midi`) +
+                FfiConverterDouble.allocationSize(value.`centsOff`) +
+                FfiConverterFloat.allocationSize(value.`clarity`) +
+                FfiConverterString.allocationSize(value.`solfege`) +
+                FfiConverterUByte.allocationSize(value.`temperament`) +
+                FfiConverterInt.allocationSize(value.`temperamentStep`) +
+                FfiConverterDouble.allocationSize(value.`temperamentCents`)
+        )
 
-    override fun write(value: TunarEvent, buf: ByteBuffer) {
-            FfiConverterDouble.write(value.`freqHz`, buf)
-            FfiConverterString.write(value.`noteName`, buf)
-            FfiConverterInt.write(value.`midi`, buf)
-            FfiConverterDouble.write(value.`centsOff`, buf)
-            FfiConverterFloat.write(value.`clarity`, buf)
-            FfiConverterString.write(value.`solfege`, buf)
-            FfiConverterUByte.write(value.`temperament`, buf)
-            FfiConverterInt.write(value.`temperamentStep`, buf)
-            FfiConverterDouble.write(value.`temperamentCents`, buf)
+    override fun write(
+        value: TunarEvent,
+        buf: ByteBuffer,
+    ) {
+        FfiConverterDouble.write(value.`freqHz`, buf)
+        FfiConverterString.write(value.`noteName`, buf)
+        FfiConverterInt.write(value.`midi`, buf)
+        FfiConverterDouble.write(value.`centsOff`, buf)
+        FfiConverterFloat.write(value.`clarity`, buf)
+        FfiConverterString.write(value.`solfege`, buf)
+        FfiConverterUByte.write(value.`temperament`, buf)
+        FfiConverterInt.write(value.`temperamentStep`, buf)
+        FfiConverterDouble.write(value.`temperamentCents`, buf)
     }
 }
-
-
 
 /**
  * 一个弦乐器定弦预设。
  */
-data class Tuning (
+data class Tuning(
     /**
      * 定弦 id（如 "standard"、"drop_d"）。
      */
@@ -5792,43 +6511,43 @@ data class Tuning (
     /**
      * 各弦（按弦号 1..=N 顺序）。
      */
-    var `strings`: List<StringSpec>
+    var `strings`: List<StringSpec>,
 ) {
-
     companion object
 }
 
 /**
  * @suppress
  */
-public object FfiConverterTypeTuning: FfiConverterRustBuffer<Tuning> {
-    override fun read(buf: ByteBuffer): Tuning {
-        return Tuning(
+public object FfiConverterTypeTuning : FfiConverterRustBuffer<Tuning> {
+    override fun read(buf: ByteBuffer): Tuning =
+        Tuning(
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterSequenceTypeStringSpec.read(buf),
         )
-    }
 
-    override fun allocationSize(value: Tuning) = (
+    override fun allocationSize(value: Tuning) =
+        (
             FfiConverterString.allocationSize(value.`id`) +
-            FfiConverterString.allocationSize(value.`displayName`) +
-            FfiConverterSequenceTypeStringSpec.allocationSize(value.`strings`)
-    )
+                FfiConverterString.allocationSize(value.`displayName`) +
+                FfiConverterSequenceTypeStringSpec.allocationSize(value.`strings`)
+        )
 
-    override fun write(value: Tuning, buf: ByteBuffer) {
-            FfiConverterString.write(value.`id`, buf)
-            FfiConverterString.write(value.`displayName`, buf)
-            FfiConverterSequenceTypeStringSpec.write(value.`strings`, buf)
+    override fun write(
+        value: Tuning,
+        buf: ByteBuffer,
+    ) {
+        FfiConverterString.write(value.`id`, buf)
+        FfiConverterString.write(value.`displayName`, buf)
+        FfiConverterSequenceTypeStringSpec.write(value.`strings`, buf)
     }
 }
-
-
 
 /**
  * 一张孔位指法表（型号 + 筒音唱名 + 范围）。
  */
-data class WindChart (
+data class WindChart(
     /**
      * 型号 id。
      */
@@ -5868,18 +6587,17 @@ data class WindChart (
     /**
      * 音阶（升序；筒音在首位，UI 可按需倒序显示）。
      */
-    var `notes`: List<WindFingering>
+    var `notes`: List<WindFingering>,
 ) {
-
     companion object
 }
 
 /**
  * @suppress
  */
-public object FfiConverterTypeWindChart: FfiConverterRustBuffer<WindChart> {
-    override fun read(buf: ByteBuffer): WindChart {
-        return WindChart(
+public object FfiConverterTypeWindChart : FfiConverterRustBuffer<WindChart> {
+    override fun read(buf: ByteBuffer): WindChart =
+        WindChart(
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterUByte.read(buf),
@@ -5891,41 +6609,42 @@ public object FfiConverterTypeWindChart: FfiConverterRustBuffer<WindChart> {
             FfiConverterUByte.read(buf),
             FfiConverterSequenceTypeWindFingering.read(buf),
         )
-    }
 
-    override fun allocationSize(value: WindChart) = (
+    override fun allocationSize(value: WindChart) =
+        (
             FfiConverterString.allocationSize(value.`variantId`) +
-            FfiConverterString.allocationSize(value.`variantName`) +
-            FfiConverterUByte.allocationSize(value.`tongyinDegree`) +
-            FfiConverterString.allocationSize(value.`tongyinSolfege`) +
-            FfiConverterUByte.allocationSize(value.`tonicPc`) +
-            FfiConverterString.allocationSize(value.`tonicName`) +
-            FfiConverterString.allocationSize(value.`keyDisplay`) +
-            FfiConverterUByte.allocationSize(value.`holeCount`) +
-            FfiConverterUByte.allocationSize(value.`backHoleCount`) +
-            FfiConverterSequenceTypeWindFingering.allocationSize(value.`notes`)
-    )
+                FfiConverterString.allocationSize(value.`variantName`) +
+                FfiConverterUByte.allocationSize(value.`tongyinDegree`) +
+                FfiConverterString.allocationSize(value.`tongyinSolfege`) +
+                FfiConverterUByte.allocationSize(value.`tonicPc`) +
+                FfiConverterString.allocationSize(value.`tonicName`) +
+                FfiConverterString.allocationSize(value.`keyDisplay`) +
+                FfiConverterUByte.allocationSize(value.`holeCount`) +
+                FfiConverterUByte.allocationSize(value.`backHoleCount`) +
+                FfiConverterSequenceTypeWindFingering.allocationSize(value.`notes`)
+        )
 
-    override fun write(value: WindChart, buf: ByteBuffer) {
-            FfiConverterString.write(value.`variantId`, buf)
-            FfiConverterString.write(value.`variantName`, buf)
-            FfiConverterUByte.write(value.`tongyinDegree`, buf)
-            FfiConverterString.write(value.`tongyinSolfege`, buf)
-            FfiConverterUByte.write(value.`tonicPc`, buf)
-            FfiConverterString.write(value.`tonicName`, buf)
-            FfiConverterString.write(value.`keyDisplay`, buf)
-            FfiConverterUByte.write(value.`holeCount`, buf)
-            FfiConverterUByte.write(value.`backHoleCount`, buf)
-            FfiConverterSequenceTypeWindFingering.write(value.`notes`, buf)
+    override fun write(
+        value: WindChart,
+        buf: ByteBuffer,
+    ) {
+        FfiConverterString.write(value.`variantId`, buf)
+        FfiConverterString.write(value.`variantName`, buf)
+        FfiConverterUByte.write(value.`tongyinDegree`, buf)
+        FfiConverterString.write(value.`tongyinSolfege`, buf)
+        FfiConverterUByte.write(value.`tonicPc`, buf)
+        FfiConverterString.write(value.`tonicName`, buf)
+        FfiConverterString.write(value.`keyDisplay`, buf)
+        FfiConverterUByte.write(value.`holeCount`, buf)
+        FfiConverterUByte.write(value.`backHoleCount`, buf)
+        FfiConverterSequenceTypeWindFingering.write(value.`notes`, buf)
     }
 }
-
-
 
 /**
  * 孔位指法表中的一个音。
  */
-data class WindFingering (
+data class WindFingering(
     /**
      * 同一张表内唯一的稳定 id。
      */
@@ -5981,18 +6700,17 @@ data class WindFingering (
     /**
      * 是否不是低音区。
      */
-    var `overblown`: kotlin.Boolean
+    var `overblown`: kotlin.Boolean,
 ) {
-
     companion object
 }
 
 /**
  * @suppress
  */
-public object FfiConverterTypeWindFingering: FfiConverterRustBuffer<WindFingering> {
-    override fun read(buf: ByteBuffer): WindFingering {
-        return WindFingering(
+public object FfiConverterTypeWindFingering : FfiConverterRustBuffer<WindFingering> {
+    override fun read(buf: ByteBuffer): WindFingering =
+        WindFingering(
             FfiConverterInt.read(buf),
             FfiConverterInt.read(buf),
             FfiConverterInt.read(buf),
@@ -6008,49 +6726,50 @@ public object FfiConverterTypeWindFingering: FfiConverterRustBuffer<WindFingerin
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
         )
-    }
 
-    override fun allocationSize(value: WindFingering) = (
+    override fun allocationSize(value: WindFingering) =
+        (
             FfiConverterInt.allocationSize(value.`fingeringId`) +
-            FfiConverterInt.allocationSize(value.`semitones`) +
-            FfiConverterInt.allocationSize(value.`baseSemitones`) +
-            FfiConverterTypeWindRegister.allocationSize(value.`register`) +
-            FfiConverterString.allocationSize(value.`label`) +
-            FfiConverterSequenceTypeHoleMark.allocationSize(value.`holes`) +
-            FfiConverterTypeFingeringKind.allocationSize(value.`fingeringKind`) +
-            FfiConverterOptionalUByte.allocationSize(value.`anchorHole`) +
-            FfiConverterString.allocationSize(value.`noteName`) +
-            FfiConverterInt.allocationSize(value.`midi`) +
-            FfiConverterDouble.allocationSize(value.`freqHz`) +
-            FfiConverterString.allocationSize(value.`solfege`) +
-            FfiConverterBoolean.allocationSize(value.`inScale`) +
-            FfiConverterBoolean.allocationSize(value.`overblown`)
-    )
+                FfiConverterInt.allocationSize(value.`semitones`) +
+                FfiConverterInt.allocationSize(value.`baseSemitones`) +
+                FfiConverterTypeWindRegister.allocationSize(value.`register`) +
+                FfiConverterString.allocationSize(value.`label`) +
+                FfiConverterSequenceTypeHoleMark.allocationSize(value.`holes`) +
+                FfiConverterTypeFingeringKind.allocationSize(value.`fingeringKind`) +
+                FfiConverterOptionalUByte.allocationSize(value.`anchorHole`) +
+                FfiConverterString.allocationSize(value.`noteName`) +
+                FfiConverterInt.allocationSize(value.`midi`) +
+                FfiConverterDouble.allocationSize(value.`freqHz`) +
+                FfiConverterString.allocationSize(value.`solfege`) +
+                FfiConverterBoolean.allocationSize(value.`inScale`) +
+                FfiConverterBoolean.allocationSize(value.`overblown`)
+        )
 
-    override fun write(value: WindFingering, buf: ByteBuffer) {
-            FfiConverterInt.write(value.`fingeringId`, buf)
-            FfiConverterInt.write(value.`semitones`, buf)
-            FfiConverterInt.write(value.`baseSemitones`, buf)
-            FfiConverterTypeWindRegister.write(value.`register`, buf)
-            FfiConverterString.write(value.`label`, buf)
-            FfiConverterSequenceTypeHoleMark.write(value.`holes`, buf)
-            FfiConverterTypeFingeringKind.write(value.`fingeringKind`, buf)
-            FfiConverterOptionalUByte.write(value.`anchorHole`, buf)
-            FfiConverterString.write(value.`noteName`, buf)
-            FfiConverterInt.write(value.`midi`, buf)
-            FfiConverterDouble.write(value.`freqHz`, buf)
-            FfiConverterString.write(value.`solfege`, buf)
-            FfiConverterBoolean.write(value.`inScale`, buf)
-            FfiConverterBoolean.write(value.`overblown`, buf)
+    override fun write(
+        value: WindFingering,
+        buf: ByteBuffer,
+    ) {
+        FfiConverterInt.write(value.`fingeringId`, buf)
+        FfiConverterInt.write(value.`semitones`, buf)
+        FfiConverterInt.write(value.`baseSemitones`, buf)
+        FfiConverterTypeWindRegister.write(value.`register`, buf)
+        FfiConverterString.write(value.`label`, buf)
+        FfiConverterSequenceTypeHoleMark.write(value.`holes`, buf)
+        FfiConverterTypeFingeringKind.write(value.`fingeringKind`, buf)
+        FfiConverterOptionalUByte.write(value.`anchorHole`, buf)
+        FfiConverterString.write(value.`noteName`, buf)
+        FfiConverterInt.write(value.`midi`, buf)
+        FfiConverterDouble.write(value.`freqHz`, buf)
+        FfiConverterString.write(value.`solfege`, buf)
+        FfiConverterBoolean.write(value.`inScale`, buf)
+        FfiConverterBoolean.write(value.`overblown`, buf)
     }
 }
-
-
 
 /**
  * 一个管乐器型号（调性/尺寸 × 孔制）。
  */
-data class WindVariant (
+data class WindVariant(
     /**
      * 型号 id（如 "g_xiao_x8"、"shaku_1_8"）。
      */
@@ -6102,18 +6821,17 @@ data class WindVariant (
     /**
      * 默认筒音级（孔制类为作 5）。
      */
-    var `defaultTongyinDegree`: kotlin.UByte
+    var `defaultTongyinDegree`: kotlin.UByte,
 ) {
-
     companion object
 }
 
 /**
  * @suppress
  */
-public object FfiConverterTypeWindVariant: FfiConverterRustBuffer<WindVariant> {
-    override fun read(buf: ByteBuffer): WindVariant {
-        return WindVariant(
+public object FfiConverterTypeWindVariant : FfiConverterRustBuffer<WindVariant> {
+    override fun read(buf: ByteBuffer): WindVariant =
+        WindVariant(
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
@@ -6128,313 +6846,374 @@ public object FfiConverterTypeWindVariant: FfiConverterRustBuffer<WindVariant> {
             FfiConverterSequenceTypeTongyinOption.read(buf),
             FfiConverterUByte.read(buf),
         )
-    }
 
-    override fun allocationSize(value: WindVariant) = (
+    override fun allocationSize(value: WindVariant) =
+        (
             FfiConverterString.allocationSize(value.`id`) +
-            FfiConverterString.allocationSize(value.`displayName`) +
-            FfiConverterString.allocationSize(value.`keyId`) +
-            FfiConverterString.allocationSize(value.`keyName`) +
-            FfiConverterString.allocationSize(value.`holeSystemName`) +
-            FfiConverterUByte.allocationSize(value.`holeCount`) +
-            FfiConverterUByte.allocationSize(value.`backHoleCount`) +
-            FfiConverterInt.allocationSize(value.`fundamentalMidi`) +
-            FfiConverterString.allocationSize(value.`fundamentalNoteName`) +
-            FfiConverterBoolean.allocationSize(value.`supportsTongyin`) +
-            FfiConverterBoolean.allocationSize(value.`supportsChromatic`) +
-            FfiConverterSequenceTypeTongyinOption.allocationSize(value.`tongyinOptions`) +
-            FfiConverterUByte.allocationSize(value.`defaultTongyinDegree`)
-    )
+                FfiConverterString.allocationSize(value.`displayName`) +
+                FfiConverterString.allocationSize(value.`keyId`) +
+                FfiConverterString.allocationSize(value.`keyName`) +
+                FfiConverterString.allocationSize(value.`holeSystemName`) +
+                FfiConverterUByte.allocationSize(value.`holeCount`) +
+                FfiConverterUByte.allocationSize(value.`backHoleCount`) +
+                FfiConverterInt.allocationSize(value.`fundamentalMidi`) +
+                FfiConverterString.allocationSize(value.`fundamentalNoteName`) +
+                FfiConverterBoolean.allocationSize(value.`supportsTongyin`) +
+                FfiConverterBoolean.allocationSize(value.`supportsChromatic`) +
+                FfiConverterSequenceTypeTongyinOption.allocationSize(value.`tongyinOptions`) +
+                FfiConverterUByte.allocationSize(value.`defaultTongyinDegree`)
+        )
 
-    override fun write(value: WindVariant, buf: ByteBuffer) {
-            FfiConverterString.write(value.`id`, buf)
-            FfiConverterString.write(value.`displayName`, buf)
-            FfiConverterString.write(value.`keyId`, buf)
-            FfiConverterString.write(value.`keyName`, buf)
-            FfiConverterString.write(value.`holeSystemName`, buf)
-            FfiConverterUByte.write(value.`holeCount`, buf)
-            FfiConverterUByte.write(value.`backHoleCount`, buf)
-            FfiConverterInt.write(value.`fundamentalMidi`, buf)
-            FfiConverterString.write(value.`fundamentalNoteName`, buf)
-            FfiConverterBoolean.write(value.`supportsTongyin`, buf)
-            FfiConverterBoolean.write(value.`supportsChromatic`, buf)
-            FfiConverterSequenceTypeTongyinOption.write(value.`tongyinOptions`, buf)
-            FfiConverterUByte.write(value.`defaultTongyinDegree`, buf)
+    override fun write(
+        value: WindVariant,
+        buf: ByteBuffer,
+    ) {
+        FfiConverterString.write(value.`id`, buf)
+        FfiConverterString.write(value.`displayName`, buf)
+        FfiConverterString.write(value.`keyId`, buf)
+        FfiConverterString.write(value.`keyName`, buf)
+        FfiConverterString.write(value.`holeSystemName`, buf)
+        FfiConverterUByte.write(value.`holeCount`, buf)
+        FfiConverterUByte.write(value.`backHoleCount`, buf)
+        FfiConverterInt.write(value.`fundamentalMidi`, buf)
+        FfiConverterString.write(value.`fundamentalNoteName`, buf)
+        FfiConverterBoolean.write(value.`supportsTongyin`, buf)
+        FfiConverterBoolean.write(value.`supportsChromatic`, buf)
+        FfiConverterSequenceTypeTongyinOption.write(value.`tongyinOptions`, buf)
+        FfiConverterUByte.write(value.`defaultTongyinDegree`, buf)
     }
 }
-
-
 
 /**
  * 环境测量阶段。
  */
 
 enum class CalibrationState {
-
     /**
      * 未测。
      */
     IDLE,
+
     /**
      * 正在采集。
      */
     MEASURING,
+
     /**
      * 检出持续音调，需要确认是环境声。
      */
     NEEDS_QUIET_CONFIRMATION,
+
     /**
      * 已测。
      */
     READY,
+
     /**
      * 未成功，旧值在同上下文保留。
      */
-    FAILED;
+    FAILED,
+
+    ;
+
     companion object
 }
-
 
 /**
  * @suppress
  */
-public object FfiConverterTypeCalibrationState: FfiConverterRustBuffer<CalibrationState> {
-    override fun read(buf: ByteBuffer) = try {
-        CalibrationState.values()[buf.getInt() - 1]
-    } catch (e: IndexOutOfBoundsException) {
-        throw RuntimeException("invalid enum value, something is very wrong!!", e)
-    }
+public object FfiConverterTypeCalibrationState : FfiConverterRustBuffer<CalibrationState> {
+    override fun read(buf: ByteBuffer) =
+        try {
+            CalibrationState.values()[buf.getInt() - 1]
+        } catch (e: IndexOutOfBoundsException) {
+            throw RuntimeException("invalid enum value, something is very wrong!!", e)
+        }
 
     override fun allocationSize(value: CalibrationState) = 4UL
 
-    override fun write(value: CalibrationState, buf: ByteBuffer) {
+    override fun write(
+        value: CalibrationState,
+        buf: ByteBuffer,
+    ) {
         buf.putInt(value.ordinal + 1)
     }
 }
 
+/**
+ * 当前用户的商业化权益等级。
+ */
 
+enum class EntitlementTier {
+    /**
+     * 免费版（含克制广告，核心调音/基础乐器/基础节拍器可用）。
+     */
+    FREE,
 
+    /**
+     * 24 小时激励广告解锁的完整 Pro 试用期。
+     */
+    TRIAL,
 
+    /**
+     * 一次性买断永久 Pro。
+     */
+    LIFETIME_PRO,
+
+    ;
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeEntitlementTier : FfiConverterRustBuffer<EntitlementTier> {
+    override fun read(buf: ByteBuffer) =
+        try {
+            EntitlementTier.values()[buf.getInt() - 1]
+        } catch (e: IndexOutOfBoundsException) {
+            throw RuntimeException("invalid enum value, something is very wrong!!", e)
+        }
+
+    override fun allocationSize(value: EntitlementTier) = 4UL
+
+    override fun write(
+        value: EntitlementTier,
+        buf: ByteBuffer,
+    ) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
 
 /**
  * 指法在洞箫大图旁的展示分组。
  */
 
 enum class FingeringKind {
-
     /**
      * 顺指：从下往上连续开孔（含全闭筒音与全开）。
      */
     SEQUENTIAL,
+
     /**
      * 叉指、半孔或其他非连续指法。
      */
-    COMBINATION;
+    COMBINATION,
+
+    ;
+
     companion object
 }
-
 
 /**
  * @suppress
  */
-public object FfiConverterTypeFingeringKind: FfiConverterRustBuffer<FingeringKind> {
-    override fun read(buf: ByteBuffer) = try {
-        FingeringKind.values()[buf.getInt() - 1]
-    } catch (e: IndexOutOfBoundsException) {
-        throw RuntimeException("invalid enum value, something is very wrong!!", e)
-    }
+public object FfiConverterTypeFingeringKind : FfiConverterRustBuffer<FingeringKind> {
+    override fun read(buf: ByteBuffer) =
+        try {
+            FingeringKind.values()[buf.getInt() - 1]
+        } catch (e: IndexOutOfBoundsException) {
+            throw RuntimeException("invalid enum value, something is very wrong!!", e)
+        }
 
     override fun allocationSize(value: FingeringKind) = 4UL
 
-    override fun write(value: FingeringKind, buf: ByteBuffer) {
+    override fun write(
+        value: FingeringKind,
+        buf: ByteBuffer,
+    ) {
         buf.putInt(value.ordinal + 1)
     }
 }
-
-
-
-
 
 /**
  * 指法表范围。
  */
 
 enum class FingeringScope {
-
     /**
      * 七声基础孔位；洞箫每个孔位按低音/中音/高音各自的实测孔位展开，缺资料的格不返回。
      */
     SCALE,
+
     /**
      * 十二基础孔位；洞箫同样按三音区实测孔位展开，其他乐器维持旧范围。
      */
-    CHROMATIC;
+    CHROMATIC,
+
+    ;
+
     companion object
 }
-
 
 /**
  * @suppress
  */
-public object FfiConverterTypeFingeringScope: FfiConverterRustBuffer<FingeringScope> {
-    override fun read(buf: ByteBuffer) = try {
-        FingeringScope.values()[buf.getInt() - 1]
-    } catch (e: IndexOutOfBoundsException) {
-        throw RuntimeException("invalid enum value, something is very wrong!!", e)
-    }
+public object FfiConverterTypeFingeringScope : FfiConverterRustBuffer<FingeringScope> {
+    override fun read(buf: ByteBuffer) =
+        try {
+            FingeringScope.values()[buf.getInt() - 1]
+        } catch (e: IndexOutOfBoundsException) {
+            throw RuntimeException("invalid enum value, something is very wrong!!", e)
+        }
 
     override fun allocationSize(value: FingeringScope) = 4UL
 
-    override fun write(value: FingeringScope, buf: ByteBuffer) {
+    override fun write(
+        value: FingeringScope,
+        buf: ByteBuffer,
+    ) {
         buf.putInt(value.ordinal + 1)
     }
 }
-
-
-
-
 
 /**
  * 门限来源。
  */
 
 enum class GateMode {
-
     /**
      * 根据本次环境测量解析。
      */
     AUTO,
+
     /**
      * 用户手动值。
      */
-    MANUAL;
+    MANUAL,
+
+    ;
+
     companion object
 }
-
 
 /**
  * @suppress
  */
-public object FfiConverterTypeGateMode: FfiConverterRustBuffer<GateMode> {
-    override fun read(buf: ByteBuffer) = try {
-        GateMode.values()[buf.getInt() - 1]
-    } catch (e: IndexOutOfBoundsException) {
-        throw RuntimeException("invalid enum value, something is very wrong!!", e)
-    }
+public object FfiConverterTypeGateMode : FfiConverterRustBuffer<GateMode> {
+    override fun read(buf: ByteBuffer) =
+        try {
+            GateMode.values()[buf.getInt() - 1]
+        } catch (e: IndexOutOfBoundsException) {
+            throw RuntimeException("invalid enum value, something is very wrong!!", e)
+        }
 
     override fun allocationSize(value: GateMode) = 4UL
 
-    override fun write(value: GateMode, buf: ByteBuffer) {
+    override fun write(
+        value: GateMode,
+        buf: ByteBuffer,
+    ) {
         buf.putInt(value.ordinal + 1)
     }
 }
-
-
-
-
 
 /**
  * 临时读数保留，不删除测量记录。
  */
 
 enum class HoldMode {
-
     /**
      * 不保留。
      */
     OFF,
+
     /**
      * 五秒。
      */
     SECONDS5,
+
     /**
      * 十五秒。
      */
     SECONDS15,
+
     /**
      * 直到下次可信发声。
      */
-    UNTIL_NEXT;
+    UNTIL_NEXT,
+
+    ;
+
     companion object
 }
-
 
 /**
  * @suppress
  */
-public object FfiConverterTypeHoldMode: FfiConverterRustBuffer<HoldMode> {
-    override fun read(buf: ByteBuffer) = try {
-        HoldMode.values()[buf.getInt() - 1]
-    } catch (e: IndexOutOfBoundsException) {
-        throw RuntimeException("invalid enum value, something is very wrong!!", e)
-    }
+public object FfiConverterTypeHoldMode : FfiConverterRustBuffer<HoldMode> {
+    override fun read(buf: ByteBuffer) =
+        try {
+            HoldMode.values()[buf.getInt() - 1]
+        } catch (e: IndexOutOfBoundsException) {
+            throw RuntimeException("invalid enum value, something is very wrong!!", e)
+        }
 
     override fun allocationSize(value: HoldMode) = 4UL
 
-    override fun write(value: HoldMode, buf: ByteBuffer) {
+    override fun write(
+        value: HoldMode,
+        buf: ByteBuffer,
+    ) {
         buf.putInt(value.ordinal + 1)
     }
 }
-
-
-
-
 
 /**
  * 一个孔的按放状态（孔位指法图用）。
  */
 
 enum class HoleMark {
-
     /**
      * 闭孔（按住）。
      */
     CLOSED,
+
     /**
      * 开孔（放开）。
      */
     OPEN,
+
     /**
      * 半开孔。
      */
-    HALF;
+    HALF,
+
+    ;
+
     companion object
 }
-
 
 /**
  * @suppress
  */
-public object FfiConverterTypeHoleMark: FfiConverterRustBuffer<HoleMark> {
-    override fun read(buf: ByteBuffer) = try {
-        HoleMark.values()[buf.getInt() - 1]
-    } catch (e: IndexOutOfBoundsException) {
-        throw RuntimeException("invalid enum value, something is very wrong!!", e)
-    }
+public object FfiConverterTypeHoleMark : FfiConverterRustBuffer<HoleMark> {
+    override fun read(buf: ByteBuffer) =
+        try {
+            HoleMark.values()[buf.getInt() - 1]
+        } catch (e: IndexOutOfBoundsException) {
+            throw RuntimeException("invalid enum value, something is very wrong!!", e)
+        }
 
     override fun allocationSize(value: HoleMark) = 4UL
 
-    override fun write(value: HoleMark, buf: ByteBuffer) {
+    override fun write(
+        value: HoleMark,
+        buf: ByteBuffer,
+    ) {
         buf.putInt(value.ordinal + 1)
     }
 }
 
-
-
-
-
-
-
 /**
  * 输入配置/时钟错误。
  */
-sealed class InputPolicyException: kotlin.Exception() {
-
+sealed class InputPolicyException : kotlin.Exception() {
     /**
      * 参数无效。
      */
-    class InvalidPolicy(
-        ) : InputPolicyException() {
+    class InvalidPolicy : InputPolicyException() {
         override val message
             get() = ""
     }
@@ -6442,8 +7221,7 @@ sealed class InputPolicyException: kotlin.Exception() {
     /**
      * 时间或帧无效。
      */
-    class InvalidFrame(
-        ) : InputPolicyException() {
+    class InvalidFrame : InputPolicyException() {
         override val message
             get() = ""
     }
@@ -6451,8 +7229,7 @@ sealed class InputPolicyException: kotlin.Exception() {
     /**
      * 先停止本机输出。
      */
-    class OutputActive(
-        ) : InputPolicyException() {
+    class OutputActive : InputPolicyException() {
         override val message
             get() = ""
     }
@@ -6460,345 +7237,585 @@ sealed class InputPolicyException: kotlin.Exception() {
     /**
      * 没有等待确认的校准。
      */
-    class NoCalibration(
-        ) : InputPolicyException() {
+    class NoCalibration : InputPolicyException() {
         override val message
             get() = ""
     }
 
-
     companion object ErrorHandler : UniffiRustCallStatusErrorHandler<InputPolicyException> {
         override fun lift(error_buf: RustBuffer.ByValue): InputPolicyException = FfiConverterTypeInputPolicyError.lift(error_buf)
     }
-
-
 }
 
 /**
  * @suppress
  */
 public object FfiConverterTypeInputPolicyError : FfiConverterRustBuffer<InputPolicyException> {
-    override fun read(buf: ByteBuffer): InputPolicyException {
-
-
-        return when(buf.getInt()) {
+    override fun read(buf: ByteBuffer): InputPolicyException =
+        when (buf.getInt()) {
             1 -> InputPolicyException.InvalidPolicy()
             2 -> InputPolicyException.InvalidFrame()
             3 -> InputPolicyException.OutputActive()
             4 -> InputPolicyException.NoCalibration()
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
         }
-    }
 
-    override fun allocationSize(value: InputPolicyException): ULong {
-        return when(value) {
+    override fun allocationSize(value: InputPolicyException): ULong =
+        when (value) {
             is InputPolicyException.InvalidPolicy -> (
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
             )
+
             is InputPolicyException.InvalidFrame -> (
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
             )
+
             is InputPolicyException.OutputActive -> (
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
             )
+
             is InputPolicyException.NoCalibration -> (
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
             )
         }
-    }
 
-    override fun write(value: InputPolicyException, buf: ByteBuffer) {
-        when(value) {
+    override fun write(
+        value: InputPolicyException,
+        buf: ByteBuffer,
+    ) {
+        when (value) {
             is InputPolicyException.InvalidPolicy -> {
                 buf.putInt(1)
                 Unit
             }
+
             is InputPolicyException.InvalidFrame -> {
                 buf.putInt(2)
                 Unit
             }
+
             is InputPolicyException.OutputActive -> {
                 buf.putInt(3)
                 Unit
             }
+
             is InputPolicyException.NoCalibration -> {
                 buf.putInt(4)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
     }
-
 }
-
-
 
 /**
  * 环境灵敏度档位。
  */
 
 enum class InputProfile {
-
     /**
      * 轻声。
      */
     SOFT,
+
     /**
      * 通用。
      */
     GENERAL,
+
     /**
      * 较吵环境。
      */
-    NOISY;
+    NOISY,
+
+    ;
+
     companion object
 }
-
 
 /**
  * @suppress
  */
-public object FfiConverterTypeInputProfile: FfiConverterRustBuffer<InputProfile> {
-    override fun read(buf: ByteBuffer) = try {
-        InputProfile.values()[buf.getInt() - 1]
-    } catch (e: IndexOutOfBoundsException) {
-        throw RuntimeException("invalid enum value, something is very wrong!!", e)
-    }
+public object FfiConverterTypeInputProfile : FfiConverterRustBuffer<InputProfile> {
+    override fun read(buf: ByteBuffer) =
+        try {
+            InputProfile.values()[buf.getInt() - 1]
+        } catch (e: IndexOutOfBoundsException) {
+            throw RuntimeException("invalid enum value, something is very wrong!!", e)
+        }
 
     override fun allocationSize(value: InputProfile) = 4UL
 
-    override fun write(value: InputProfile, buf: ByteBuffer) {
+    override fun write(
+        value: InputProfile,
+        buf: ByteBuffer,
+    ) {
         buf.putInt(value.ordinal + 1)
     }
 }
-
-
-
-
 
 /**
  * 输入诊断；不以音分是否接近目标判断可信度。
  */
 
 enum class InputReason {
-
     /**
      * 正常可信输入。
      */
     NONE,
+
     /**
      * 低于门限。
      */
     BELOW_GATE,
+
     /**
      * 周期证据不足。
      */
     NO_PERIODIC_PITCH,
+
     /**
      * 八度候选未确认。
      */
     AMBIGUOUS_PITCH,
+
     /**
      * 起音确认。
      */
     ACQUIRING,
+
     /**
      * 测环境中。
      */
     CALIBRATING,
+
     /**
      * 短暂缺口。
      */
     DROPOUT,
+
     /**
      * 数字削波。
      */
     CLIPPED,
+
     /**
      * 参考音输出影响。
      */
     OUTPUT_CONTAMINATED,
+
     /**
      * 输入不可用。
      */
-    INPUT_UNAVAILABLE;
+    INPUT_UNAVAILABLE,
+
+    ;
+
     companion object
 }
-
 
 /**
  * @suppress
  */
-public object FfiConverterTypeInputReason: FfiConverterRustBuffer<InputReason> {
-    override fun read(buf: ByteBuffer) = try {
-        InputReason.values()[buf.getInt() - 1]
-    } catch (e: IndexOutOfBoundsException) {
-        throw RuntimeException("invalid enum value, something is very wrong!!", e)
-    }
+public object FfiConverterTypeInputReason : FfiConverterRustBuffer<InputReason> {
+    override fun read(buf: ByteBuffer) =
+        try {
+            InputReason.values()[buf.getInt() - 1]
+        } catch (e: IndexOutOfBoundsException) {
+            throw RuntimeException("invalid enum value, something is very wrong!!", e)
+        }
 
     override fun allocationSize(value: InputReason) = 4UL
 
-    override fun write(value: InputReason, buf: ByteBuffer) {
+    override fun write(
+        value: InputReason,
+        buf: ByteBuffer,
+    ) {
         buf.putInt(value.ordinal + 1)
     }
 }
-
-
-
-
 
 /**
  * 乐器类别。
  */
 
 enum class InstrumentKind {
-
     /**
      * 弦乐器。
      */
     STRING,
+
     /**
      * 管乐器。
      */
-    WIND;
+    WIND,
+
+    ;
+
     companion object
 }
-
 
 /**
  * @suppress
  */
-public object FfiConverterTypeInstrumentKind: FfiConverterRustBuffer<InstrumentKind> {
-    override fun read(buf: ByteBuffer) = try {
-        InstrumentKind.values()[buf.getInt() - 1]
-    } catch (e: IndexOutOfBoundsException) {
-        throw RuntimeException("invalid enum value, something is very wrong!!", e)
-    }
+public object FfiConverterTypeInstrumentKind : FfiConverterRustBuffer<InstrumentKind> {
+    override fun read(buf: ByteBuffer) =
+        try {
+            InstrumentKind.values()[buf.getInt() - 1]
+        } catch (e: IndexOutOfBoundsException) {
+            throw RuntimeException("invalid enum value, something is very wrong!!", e)
+        }
 
     override fun allocationSize(value: InstrumentKind) = 4UL
 
-    override fun write(value: InstrumentKind, buf: ByteBuffer) {
+    override fun write(
+        value: InstrumentKind,
+        buf: ByteBuffer,
+    ) {
         buf.putInt(value.ordinal + 1)
     }
 }
 
+/**
+ * 音程比例体系。
+ */
 
+enum class IntervalRatioSet {
+    /**
+     * 纯律（Just Intonation）。
+     */
+    JUST_INTONATION,
 
+    /**
+     * 三分损益五声音阶。
+     */
+    PYTHAGOREAN_PENTATONIC,
 
+    ;
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeIntervalRatioSet : FfiConverterRustBuffer<IntervalRatioSet> {
+    override fun read(buf: ByteBuffer) =
+        try {
+            IntervalRatioSet.values()[buf.getInt() - 1]
+        } catch (e: IndexOutOfBoundsException) {
+            throw RuntimeException("invalid enum value, something is very wrong!!", e)
+        }
+
+    override fun allocationSize(value: IntervalRatioSet) = 4UL
+
+    override fun write(
+        value: IntervalRatioSet,
+        buf: ByteBuffer,
+    ) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
 
 /**
  * 测量来源，不把旧平滑频率伪装成原始测量。
  */
 
 enum class MeasurementBasis {
-
     /**
      * 旧接口/旧文件平滑值。
      */
     LEGACY_SMOOTHED,
+
     /**
      * 新可信测量，显示滤波前。
      */
-    ACCEPTED_RAW;
+    ACCEPTED_RAW,
+
+    ;
+
     companion object
 }
-
 
 /**
  * @suppress
  */
-public object FfiConverterTypeMeasurementBasis: FfiConverterRustBuffer<MeasurementBasis> {
-    override fun read(buf: ByteBuffer) = try {
-        MeasurementBasis.values()[buf.getInt() - 1]
-    } catch (e: IndexOutOfBoundsException) {
-        throw RuntimeException("invalid enum value, something is very wrong!!", e)
-    }
+public object FfiConverterTypeMeasurementBasis : FfiConverterRustBuffer<MeasurementBasis> {
+    override fun read(buf: ByteBuffer) =
+        try {
+            MeasurementBasis.values()[buf.getInt() - 1]
+        } catch (e: IndexOutOfBoundsException) {
+            throw RuntimeException("invalid enum value, something is very wrong!!", e)
+        }
 
     override fun allocationSize(value: MeasurementBasis) = 4UL
 
-    override fun write(value: MeasurementBasis, buf: ByteBuffer) {
+    override fun write(
+        value: MeasurementBasis,
+        buf: ByteBuffer,
+    ) {
         buf.putInt(value.ordinal + 1)
     }
 }
 
+/**
+ * 节拍器预设校验或编解码错误。
+ */
+sealed class MetronomePresetException : kotlin.Exception() {
+    /**
+     * 名称为空或仅空白。
+     */
+    class EmptyName : MetronomePresetException() {
+        override val message
+            get() = ""
+    }
 
+    /**
+     * 名称超过上限。
+     */
+    class NameTooLong : MetronomePresetException() {
+        override val message
+            get() = ""
+    }
 
+    /**
+     * BPM 超出 30–250 或非有限数值。
+     */
+    class InvalidBpm : MetronomePresetException() {
+        override val message
+            get() = ""
+    }
 
+    /**
+     * 每小节拍数不在 1–12。
+     */
+    class InvalidBeatsPerBar : MetronomePresetException() {
+        override val message
+            get() = ""
+    }
+
+    /**
+     * 拍分母不是 2/4/8。
+     */
+    class InvalidBeatUnit : MetronomePresetException() {
+        override val message
+            get() = ""
+    }
+
+    /**
+     * 预设条目超过 32 条上限。
+     */
+    class TooManyPresets : MetronomePresetException() {
+        override val message
+            get() = ""
+    }
+
+    /**
+     * 存在空 id 或重复 id。
+     */
+    class DuplicateId : MetronomePresetException() {
+        override val message
+            get() = ""
+    }
+
+    /**
+     * JSON 解析失败或结构无效。
+     */
+    class InvalidJson : MetronomePresetException() {
+        override val message
+            get() = ""
+    }
+
+    companion object ErrorHandler : UniffiRustCallStatusErrorHandler<MetronomePresetException> {
+        override fun lift(error_buf: RustBuffer.ByValue): MetronomePresetException = FfiConverterTypeMetronomePresetError.lift(error_buf)
+    }
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeMetronomePresetError : FfiConverterRustBuffer<MetronomePresetException> {
+    override fun read(buf: ByteBuffer): MetronomePresetException =
+        when (buf.getInt()) {
+            1 -> MetronomePresetException.EmptyName()
+            2 -> MetronomePresetException.NameTooLong()
+            3 -> MetronomePresetException.InvalidBpm()
+            4 -> MetronomePresetException.InvalidBeatsPerBar()
+            5 -> MetronomePresetException.InvalidBeatUnit()
+            6 -> MetronomePresetException.TooManyPresets()
+            7 -> MetronomePresetException.DuplicateId()
+            8 -> MetronomePresetException.InvalidJson()
+            else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
+        }
+
+    override fun allocationSize(value: MetronomePresetException): ULong =
+        when (value) {
+            is MetronomePresetException.EmptyName -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+
+            is MetronomePresetException.NameTooLong -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+
+            is MetronomePresetException.InvalidBpm -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+
+            is MetronomePresetException.InvalidBeatsPerBar -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+
+            is MetronomePresetException.InvalidBeatUnit -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+
+            is MetronomePresetException.TooManyPresets -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+
+            is MetronomePresetException.DuplicateId -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+
+            is MetronomePresetException.InvalidJson -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+        }
+
+    override fun write(
+        value: MetronomePresetException,
+        buf: ByteBuffer,
+    ) {
+        when (value) {
+            is MetronomePresetException.EmptyName -> {
+                buf.putInt(1)
+                Unit
+            }
+
+            is MetronomePresetException.NameTooLong -> {
+                buf.putInt(2)
+                Unit
+            }
+
+            is MetronomePresetException.InvalidBpm -> {
+                buf.putInt(3)
+                Unit
+            }
+
+            is MetronomePresetException.InvalidBeatsPerBar -> {
+                buf.putInt(4)
+                Unit
+            }
+
+            is MetronomePresetException.InvalidBeatUnit -> {
+                buf.putInt(5)
+                Unit
+            }
+
+            is MetronomePresetException.TooManyPresets -> {
+                buf.putInt(6)
+                Unit
+            }
+
+            is MetronomePresetException.DuplicateId -> {
+                buf.putInt(7)
+                Unit
+            }
+
+            is MetronomePresetException.InvalidJson -> {
+                buf.putInt(8)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
 
 /**
  * 调式类别。
  */
 
 enum class ModeKind {
-
     /**
      * 宫调式。
      */
     GONG,
+
     /**
      * 商调式。
      */
     SHANG,
+
     /**
      * 角调式。
      */
     JUE,
+
     /**
      * 徵调式。
      */
     ZHI,
+
     /**
      * 羽调式。
      */
     YU,
+
     /**
      * 大调。
      */
     MAJOR,
+
     /**
      * 小调。
      */
-    MINOR;
+    MINOR,
+
+    ;
+
     companion object
 }
-
 
 /**
  * @suppress
  */
-public object FfiConverterTypeModeKind: FfiConverterRustBuffer<ModeKind> {
-    override fun read(buf: ByteBuffer) = try {
-        ModeKind.values()[buf.getInt() - 1]
-    } catch (e: IndexOutOfBoundsException) {
-        throw RuntimeException("invalid enum value, something is very wrong!!", e)
-    }
+public object FfiConverterTypeModeKind : FfiConverterRustBuffer<ModeKind> {
+    override fun read(buf: ByteBuffer) =
+        try {
+            ModeKind.values()[buf.getInt() - 1]
+        } catch (e: IndexOutOfBoundsException) {
+            throw RuntimeException("invalid enum value, something is very wrong!!", e)
+        }
 
     override fun allocationSize(value: ModeKind) = 4UL
 
-    override fun write(value: ModeKind, buf: ByteBuffer) {
+    override fun write(
+        value: ModeKind,
+        buf: ByteBuffer,
+    ) {
         buf.putInt(value.ordinal + 1)
     }
 }
 
-
-
-
-
-
-
 /**
  * 记录与显示的错误；错误不改变现有已保存数据。
  */
-sealed class PracticeException: kotlin.Exception() {
-
+sealed class PracticeException : kotlin.Exception() {
     /**
      * 输入配置、测量帧或引用无效。
      */
-    class InvalidInput(
-        ) : PracticeException() {
+    class InvalidInput : PracticeException() {
         override val message
             get() = ""
     }
@@ -6806,8 +7823,7 @@ sealed class PracticeException: kotlin.Exception() {
     /**
      * 文件结构或测量内容无效。
      */
-    class InvalidFile(
-        ) : PracticeException() {
+    class InvalidFile : PracticeException() {
         override val message
             get() = ""
     }
@@ -6815,8 +7831,7 @@ sealed class PracticeException: kotlin.Exception() {
     /**
      * 文件版本不受支持。
      */
-    class UnsupportedVersion(
-        ) : PracticeException() {
+    class UnsupportedVersion : PracticeException() {
         override val message
             get() = ""
     }
@@ -6824,8 +7839,7 @@ sealed class PracticeException: kotlin.Exception() {
     /**
      * 容量上限。
      */
-    class Capacity(
-        ) : PracticeException() {
+    class Capacity : PracticeException() {
         override val message
             get() = ""
     }
@@ -6833,8 +7847,7 @@ sealed class PracticeException: kotlin.Exception() {
     /**
      * 没有可用数据。
      */
-    class NoData(
-        ) : PracticeException() {
+    class NoData : PracticeException() {
         override val message
             get() = ""
     }
@@ -6842,28 +7855,22 @@ sealed class PracticeException: kotlin.Exception() {
     /**
      * 比较频谱的采集条件或坐标不兼容。
      */
-    class IncompatibleGrid(
-        ) : PracticeException() {
+    class IncompatibleGrid : PracticeException() {
         override val message
             get() = ""
     }
 
-
     companion object ErrorHandler : UniffiRustCallStatusErrorHandler<PracticeException> {
         override fun lift(error_buf: RustBuffer.ByValue): PracticeException = FfiConverterTypePracticeError.lift(error_buf)
     }
-
-
 }
 
 /**
  * @suppress
  */
 public object FfiConverterTypePracticeError : FfiConverterRustBuffer<PracticeException> {
-    override fun read(buf: ByteBuffer): PracticeException {
-
-
-        return when(buf.getInt()) {
+    override fun read(buf: ByteBuffer): PracticeException =
+        when (buf.getInt()) {
             1 -> PracticeException.InvalidInput()
             2 -> PracticeException.InvalidFile()
             3 -> PracticeException.UnsupportedVersion()
@@ -6872,388 +7879,541 @@ public object FfiConverterTypePracticeError : FfiConverterRustBuffer<PracticeExc
             6 -> PracticeException.IncompatibleGrid()
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
         }
-    }
 
-    override fun allocationSize(value: PracticeException): ULong {
-        return when(value) {
+    override fun allocationSize(value: PracticeException): ULong =
+        when (value) {
             is PracticeException.InvalidInput -> (
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
             )
+
             is PracticeException.InvalidFile -> (
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
             )
+
             is PracticeException.UnsupportedVersion -> (
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
             )
+
             is PracticeException.Capacity -> (
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
             )
+
             is PracticeException.NoData -> (
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
             )
+
             is PracticeException.IncompatibleGrid -> (
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
             )
         }
-    }
 
-    override fun write(value: PracticeException, buf: ByteBuffer) {
-        when(value) {
+    override fun write(
+        value: PracticeException,
+        buf: ByteBuffer,
+    ) {
+        when (value) {
             is PracticeException.InvalidInput -> {
                 buf.putInt(1)
                 Unit
             }
+
             is PracticeException.InvalidFile -> {
                 buf.putInt(2)
                 Unit
             }
+
             is PracticeException.UnsupportedVersion -> {
                 buf.putInt(3)
                 Unit
             }
+
             is PracticeException.Capacity -> {
                 buf.putInt(4)
                 Unit
             }
+
             is PracticeException.NoData -> {
                 buf.putInt(5)
                 Unit
             }
+
             is PracticeException.IncompatibleGrid -> {
                 buf.putInt(6)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
     }
-
 }
-
-
 
 /**
  * 记录状态与显示游标相互独立。
  */
 
 enum class PracticeRecordingState {
-
     /**
      * 尚未记录。
      */
     IDLE,
+
     /**
      * 正在追加。
      */
     RECORDING,
+
     /**
      * 暂停追加。
      */
     PAUSED,
+
     /**
      * 完成本次记录。
      */
-    COMPLETE;
+    COMPLETE,
+
+    ;
+
     companion object
 }
-
 
 /**
  * @suppress
  */
-public object FfiConverterTypePracticeRecordingState: FfiConverterRustBuffer<PracticeRecordingState> {
-    override fun read(buf: ByteBuffer) = try {
-        PracticeRecordingState.values()[buf.getInt() - 1]
-    } catch (e: IndexOutOfBoundsException) {
-        throw RuntimeException("invalid enum value, something is very wrong!!", e)
-    }
+public object FfiConverterTypePracticeRecordingState : FfiConverterRustBuffer<PracticeRecordingState> {
+    override fun read(buf: ByteBuffer) =
+        try {
+            PracticeRecordingState.values()[buf.getInt() - 1]
+        } catch (e: IndexOutOfBoundsException) {
+            throw RuntimeException("invalid enum value, something is very wrong!!", e)
+        }
 
     override fun allocationSize(value: PracticeRecordingState) = 4UL
 
-    override fun write(value: PracticeRecordingState, buf: ByteBuffer) {
+    override fun write(
+        value: PracticeRecordingState,
+        buf: ByteBuffer,
+    ) {
         buf.putInt(value.ordinal + 1)
     }
 }
-
-
-
-
 
 /**
  * 显示来源，与录制状态分离。
  */
 
 enum class PresentationSource {
-
     /**
      * 当前测量。
      */
     LIVE,
+
     /**
      * 上次可信结果。
      */
     HELD,
+
     /**
      * 手动历史游标。
      */
-    REVIEW;
+    REVIEW,
+
+    ;
+
     companion object
 }
-
 
 /**
  * @suppress
  */
-public object FfiConverterTypePresentationSource: FfiConverterRustBuffer<PresentationSource> {
-    override fun read(buf: ByteBuffer) = try {
-        PresentationSource.values()[buf.getInt() - 1]
-    } catch (e: IndexOutOfBoundsException) {
-        throw RuntimeException("invalid enum value, something is very wrong!!", e)
-    }
+public object FfiConverterTypePresentationSource : FfiConverterRustBuffer<PresentationSource> {
+    override fun read(buf: ByteBuffer) =
+        try {
+            PresentationSource.values()[buf.getInt() - 1]
+        } catch (e: IndexOutOfBoundsException) {
+            throw RuntimeException("invalid enum value, something is very wrong!!", e)
+        }
 
     override fun allocationSize(value: PresentationSource) = 4UL
 
-    override fun write(value: PresentationSource, buf: ByteBuffer) {
+    override fun write(
+        value: PresentationSource,
+        buf: ByteBuffer,
+    ) {
         buf.putInt(value.ordinal + 1)
     }
 }
 
+/**
+ * 受 Pro 门控的功能模块。
+ */
 
+enum class ProFeature {
+    /**
+     * 19 / 24 / 31 平均律与律制偏差读数。
+     */
+    MICROTONAL_TEMPERAMENT,
 
+    /**
+     * 宫商角徵羽传统五声唱名体系。
+     */
+    CHINESE_SOLFEGE,
 
+    /**
+     * 高级环境输入档位、响应模式、断音保持与环境校准。
+     */
+    ADVANCED_INPUT_POLICY,
+
+    /**
+     * 弦乐器进阶变体定弦（Drop D/C、Open G/D、紧五弦、慢角、清商等）。
+     */
+    ALTERNATE_STRING_TUNINGS,
+
+    /**
+     * 管乐器进阶调性、孔制切换、十二音详情与全档筒音转调。
+     */
+    WIND_FULL_LIBRARY,
+
+    /**
+     * 完整练音测量会话、逐帧回看、选区统计与 JSON/CSV 导入导出。
+     */
+    PRACTICE_WORKSPACE,
+
+    /**
+     * 全频宽谱与最多 8 组命名频谱快照叠加对比。
+     */
+    PROFESSIONAL_SPECTRUM,
+
+    /**
+     * 节拍器全部 12 种程序化合成音色。
+     */
+    METRONOME_FULL_SOUNDS,
+
+    /**
+     * 节拍器自定义预设保存与管理。
+     */
+    METRONOME_PRESETS,
+
+    /**
+     * 参考音柔和泛音音色、独立音量调节与纯律/三分损益音程比例。
+     */
+    REFERENCE_TONE_PRO,
+
+    ;
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeProFeature : FfiConverterRustBuffer<ProFeature> {
+    override fun read(buf: ByteBuffer) =
+        try {
+            ProFeature.values()[buf.getInt() - 1]
+        } catch (e: IndexOutOfBoundsException) {
+            throw RuntimeException("invalid enum value, something is very wrong!!", e)
+        }
+
+    override fun allocationSize(value: ProFeature) = 4UL
+
+    override fun write(
+        value: ProFeature,
+        buf: ByteBuffer,
+    ) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+/**
+ * 参考音发声音色。
+ */
+
+enum class ReferenceTimbre {
+    /**
+     * 纯正弦波（标准校音）。
+     */
+    PURE_SINE,
+
+    /**
+     * 柔和泛音（增强手机扬声器低音可听度）。
+     */
+    WARM_HARMONIC,
+
+    ;
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeReferenceTimbre : FfiConverterRustBuffer<ReferenceTimbre> {
+    override fun read(buf: ByteBuffer) =
+        try {
+            ReferenceTimbre.values()[buf.getInt() - 1]
+        } catch (e: IndexOutOfBoundsException) {
+            throw RuntimeException("invalid enum value, something is very wrong!!", e)
+        }
+
+    override fun allocationSize(value: ReferenceTimbre) = 4UL
+
+    override fun write(
+        value: ReferenceTimbre,
+        buf: ByteBuffer,
+    ) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
 
 /**
  * 仅影响显示滤波。
  */
 
 enum class ResponseMode {
-
     /**
      * 迅速。
      */
     FAST,
+
     /**
      * 均衡。
      */
     BALANCED,
+
     /**
      * 平稳。
      */
-    STEADY;
+    STEADY,
+
+    ;
+
     companion object
 }
-
 
 /**
  * @suppress
  */
-public object FfiConverterTypeResponseMode: FfiConverterRustBuffer<ResponseMode> {
-    override fun read(buf: ByteBuffer) = try {
-        ResponseMode.values()[buf.getInt() - 1]
-    } catch (e: IndexOutOfBoundsException) {
-        throw RuntimeException("invalid enum value, something is very wrong!!", e)
-    }
+public object FfiConverterTypeResponseMode : FfiConverterRustBuffer<ResponseMode> {
+    override fun read(buf: ByteBuffer) =
+        try {
+            ResponseMode.values()[buf.getInt() - 1]
+        } catch (e: IndexOutOfBoundsException) {
+            throw RuntimeException("invalid enum value, something is very wrong!!", e)
+        }
 
     override fun allocationSize(value: ResponseMode) = 4UL
 
-    override fun write(value: ResponseMode, buf: ByteBuffer) {
+    override fun write(
+        value: ResponseMode,
+        buf: ByteBuffer,
+    ) {
         buf.putInt(value.ordinal + 1)
     }
 }
-
-
-
-
 
 /**
  * 输入信号状态。
  */
 
 enum class SignalState {
-
     /**
      * 无可信信号。
      */
     QUIET,
+
     /**
      * 已有一帧可信音高，等待第二帧确认。
      */
     ACQUIRING,
+
     /**
      * 正在持续追踪可信音高。
      */
     TRACKING,
+
     /**
      * 信号消失后保留最后读数。
      */
-    HOLDING;
+    HOLDING,
+
+    ;
+
     companion object
 }
-
 
 /**
  * @suppress
  */
-public object FfiConverterTypeSignalState: FfiConverterRustBuffer<SignalState> {
-    override fun read(buf: ByteBuffer) = try {
-        SignalState.values()[buf.getInt() - 1]
-    } catch (e: IndexOutOfBoundsException) {
-        throw RuntimeException("invalid enum value, something is very wrong!!", e)
-    }
+public object FfiConverterTypeSignalState : FfiConverterRustBuffer<SignalState> {
+    override fun read(buf: ByteBuffer) =
+        try {
+            SignalState.values()[buf.getInt() - 1]
+        } catch (e: IndexOutOfBoundsException) {
+            throw RuntimeException("invalid enum value, something is very wrong!!", e)
+        }
 
     override fun allocationSize(value: SignalState) = 4UL
 
-    override fun write(value: SignalState, buf: ByteBuffer) {
+    override fun write(
+        value: SignalState,
+        buf: ByteBuffer,
+    ) {
         buf.putInt(value.ordinal + 1)
     }
 }
-
-
-
-
 
 /**
  * 唱名体系。
  */
 
 enum class SolfegeSystem {
-
     /**
      * 固定 Do（C=do）。
      */
     FIXED_DO,
+
     /**
      * 首调 Do。
      */
     MOVABLE_DO,
+
     /**
      * 简谱（1-7）。
      */
     NUMBERED,
+
     /**
      * 宫商角徵羽（含偏音）。
      */
-    CHINESE;
+    CHINESE,
+
+    ;
+
     companion object
 }
-
 
 /**
  * @suppress
  */
-public object FfiConverterTypeSolfegeSystem: FfiConverterRustBuffer<SolfegeSystem> {
-    override fun read(buf: ByteBuffer) = try {
-        SolfegeSystem.values()[buf.getInt() - 1]
-    } catch (e: IndexOutOfBoundsException) {
-        throw RuntimeException("invalid enum value, something is very wrong!!", e)
-    }
+public object FfiConverterTypeSolfegeSystem : FfiConverterRustBuffer<SolfegeSystem> {
+    override fun read(buf: ByteBuffer) =
+        try {
+            SolfegeSystem.values()[buf.getInt() - 1]
+        } catch (e: IndexOutOfBoundsException) {
+            throw RuntimeException("invalid enum value, something is very wrong!!", e)
+        }
 
     override fun allocationSize(value: SolfegeSystem) = 4UL
 
-    override fun write(value: SolfegeSystem, buf: ByteBuffer) {
+    override fun write(
+        value: SolfegeSystem,
+        buf: ByteBuffer,
+    ) {
         buf.putInt(value.ordinal + 1)
     }
 }
-
-
-
-
 
 /**
  * 拍重音型。
  */
 
 enum class TickAccent {
-
     /**
      * 重拍。
      */
     ACCENT,
+
     /**
      * 弱拍。
      */
     NORMAL,
+
     /**
      * 静音拍。
      */
-    MUTED;
+    MUTED,
+
+    ;
+
     companion object
 }
-
 
 /**
  * @suppress
  */
-public object FfiConverterTypeTickAccent: FfiConverterRustBuffer<TickAccent> {
-    override fun read(buf: ByteBuffer) = try {
-        TickAccent.values()[buf.getInt() - 1]
-    } catch (e: IndexOutOfBoundsException) {
-        throw RuntimeException("invalid enum value, something is very wrong!!", e)
-    }
+public object FfiConverterTypeTickAccent : FfiConverterRustBuffer<TickAccent> {
+    override fun read(buf: ByteBuffer) =
+        try {
+            TickAccent.values()[buf.getInt() - 1]
+        } catch (e: IndexOutOfBoundsException) {
+            throw RuntimeException("invalid enum value, something is very wrong!!", e)
+        }
 
     override fun allocationSize(value: TickAccent) = 4UL
 
-    override fun write(value: TickAccent, buf: ByteBuffer) {
+    override fun write(
+        value: TickAccent,
+        buf: ByteBuffer,
+    ) {
         buf.putInt(value.ordinal + 1)
     }
 }
-
-
-
-
 
 /**
  * 洞箫传统指法表使用的三个演奏音区。
  */
 
 enum class WindRegister {
-
     /**
      * 缓吹（低音）。
      */
     LOW,
+
     /**
      * 超吹（中音）。
      */
     MIDDLE,
+
     /**
      * 急吹（高音）。
      */
-    HIGH;
+    HIGH,
+
+    ;
+
     companion object
 }
-
 
 /**
  * @suppress
  */
-public object FfiConverterTypeWindRegister: FfiConverterRustBuffer<WindRegister> {
-    override fun read(buf: ByteBuffer) = try {
-        WindRegister.values()[buf.getInt() - 1]
-    } catch (e: IndexOutOfBoundsException) {
-        throw RuntimeException("invalid enum value, something is very wrong!!", e)
-    }
+public object FfiConverterTypeWindRegister : FfiConverterRustBuffer<WindRegister> {
+    override fun read(buf: ByteBuffer) =
+        try {
+            WindRegister.values()[buf.getInt() - 1]
+        } catch (e: IndexOutOfBoundsException) {
+            throw RuntimeException("invalid enum value, something is very wrong!!", e)
+        }
 
     override fun allocationSize(value: WindRegister) = 4UL
 
-    override fun write(value: WindRegister, buf: ByteBuffer) {
+    override fun write(
+        value: WindRegister,
+        buf: ByteBuffer,
+    ) {
         buf.putInt(value.ordinal + 1)
     }
 }
 
-
-
-
-
-
 /**
  * @suppress
  */
-public object FfiConverterOptionalUByte: FfiConverterRustBuffer<kotlin.UByte?> {
+public object FfiConverterOptionalUByte : FfiConverterRustBuffer<kotlin.UByte?> {
     override fun read(buf: ByteBuffer): kotlin.UByte? {
         if (buf.get().toInt() == 0) {
             return null
@@ -7269,7 +8429,10 @@ public object FfiConverterOptionalUByte: FfiConverterRustBuffer<kotlin.UByte?> {
         }
     }
 
-    override fun write(value: kotlin.UByte?, buf: ByteBuffer) {
+    override fun write(
+        value: kotlin.UByte?,
+        buf: ByteBuffer,
+    ) {
         if (value == null) {
             buf.put(0)
         } else {
@@ -7279,13 +8442,10 @@ public object FfiConverterOptionalUByte: FfiConverterRustBuffer<kotlin.UByte?> {
     }
 }
 
-
-
-
 /**
  * @suppress
  */
-public object FfiConverterOptionalUInt: FfiConverterRustBuffer<kotlin.UInt?> {
+public object FfiConverterOptionalUInt : FfiConverterRustBuffer<kotlin.UInt?> {
     override fun read(buf: ByteBuffer): kotlin.UInt? {
         if (buf.get().toInt() == 0) {
             return null
@@ -7301,7 +8461,10 @@ public object FfiConverterOptionalUInt: FfiConverterRustBuffer<kotlin.UInt?> {
         }
     }
 
-    override fun write(value: kotlin.UInt?, buf: ByteBuffer) {
+    override fun write(
+        value: kotlin.UInt?,
+        buf: ByteBuffer,
+    ) {
         if (value == null) {
             buf.put(0)
         } else {
@@ -7311,13 +8474,10 @@ public object FfiConverterOptionalUInt: FfiConverterRustBuffer<kotlin.UInt?> {
     }
 }
 
-
-
-
 /**
  * @suppress
  */
-public object FfiConverterOptionalInt: FfiConverterRustBuffer<kotlin.Int?> {
+public object FfiConverterOptionalInt : FfiConverterRustBuffer<kotlin.Int?> {
     override fun read(buf: ByteBuffer): kotlin.Int? {
         if (buf.get().toInt() == 0) {
             return null
@@ -7333,7 +8493,10 @@ public object FfiConverterOptionalInt: FfiConverterRustBuffer<kotlin.Int?> {
         }
     }
 
-    override fun write(value: kotlin.Int?, buf: ByteBuffer) {
+    override fun write(
+        value: kotlin.Int?,
+        buf: ByteBuffer,
+    ) {
         if (value == null) {
             buf.put(0)
         } else {
@@ -7343,13 +8506,10 @@ public object FfiConverterOptionalInt: FfiConverterRustBuffer<kotlin.Int?> {
     }
 }
 
-
-
-
 /**
  * @suppress
  */
-public object FfiConverterOptionalULong: FfiConverterRustBuffer<kotlin.ULong?> {
+public object FfiConverterOptionalULong : FfiConverterRustBuffer<kotlin.ULong?> {
     override fun read(buf: ByteBuffer): kotlin.ULong? {
         if (buf.get().toInt() == 0) {
             return null
@@ -7365,7 +8525,10 @@ public object FfiConverterOptionalULong: FfiConverterRustBuffer<kotlin.ULong?> {
         }
     }
 
-    override fun write(value: kotlin.ULong?, buf: ByteBuffer) {
+    override fun write(
+        value: kotlin.ULong?,
+        buf: ByteBuffer,
+    ) {
         if (value == null) {
             buf.put(0)
         } else {
@@ -7375,13 +8538,10 @@ public object FfiConverterOptionalULong: FfiConverterRustBuffer<kotlin.ULong?> {
     }
 }
 
-
-
-
 /**
  * @suppress
  */
-public object FfiConverterOptionalFloat: FfiConverterRustBuffer<kotlin.Float?> {
+public object FfiConverterOptionalFloat : FfiConverterRustBuffer<kotlin.Float?> {
     override fun read(buf: ByteBuffer): kotlin.Float? {
         if (buf.get().toInt() == 0) {
             return null
@@ -7397,7 +8557,10 @@ public object FfiConverterOptionalFloat: FfiConverterRustBuffer<kotlin.Float?> {
         }
     }
 
-    override fun write(value: kotlin.Float?, buf: ByteBuffer) {
+    override fun write(
+        value: kotlin.Float?,
+        buf: ByteBuffer,
+    ) {
         if (value == null) {
             buf.put(0)
         } else {
@@ -7407,13 +8570,10 @@ public object FfiConverterOptionalFloat: FfiConverterRustBuffer<kotlin.Float?> {
     }
 }
 
-
-
-
 /**
  * @suppress
  */
-public object FfiConverterOptionalDouble: FfiConverterRustBuffer<kotlin.Double?> {
+public object FfiConverterOptionalDouble : FfiConverterRustBuffer<kotlin.Double?> {
     override fun read(buf: ByteBuffer): kotlin.Double? {
         if (buf.get().toInt() == 0) {
             return null
@@ -7429,7 +8589,10 @@ public object FfiConverterOptionalDouble: FfiConverterRustBuffer<kotlin.Double?>
         }
     }
 
-    override fun write(value: kotlin.Double?, buf: ByteBuffer) {
+    override fun write(
+        value: kotlin.Double?,
+        buf: ByteBuffer,
+    ) {
         if (value == null) {
             buf.put(0)
         } else {
@@ -7439,13 +8602,10 @@ public object FfiConverterOptionalDouble: FfiConverterRustBuffer<kotlin.Double?>
     }
 }
 
-
-
-
 /**
  * @suppress
  */
-public object FfiConverterOptionalString: FfiConverterRustBuffer<kotlin.String?> {
+public object FfiConverterOptionalString : FfiConverterRustBuffer<kotlin.String?> {
     override fun read(buf: ByteBuffer): kotlin.String? {
         if (buf.get().toInt() == 0) {
             return null
@@ -7461,7 +8621,10 @@ public object FfiConverterOptionalString: FfiConverterRustBuffer<kotlin.String?>
         }
     }
 
-    override fun write(value: kotlin.String?, buf: ByteBuffer) {
+    override fun write(
+        value: kotlin.String?,
+        buf: ByteBuffer,
+    ) {
         if (value == null) {
             buf.put(0)
         } else {
@@ -7471,13 +8634,10 @@ public object FfiConverterOptionalString: FfiConverterRustBuffer<kotlin.String?>
     }
 }
 
-
-
-
 /**
  * @suppress
  */
-public object FfiConverterOptionalTypeAnalysisFrame: FfiConverterRustBuffer<AnalysisFrame?> {
+public object FfiConverterOptionalTypeAnalysisFrame : FfiConverterRustBuffer<AnalysisFrame?> {
     override fun read(buf: ByteBuffer): AnalysisFrame? {
         if (buf.get().toInt() == 0) {
             return null
@@ -7493,7 +8653,10 @@ public object FfiConverterOptionalTypeAnalysisFrame: FfiConverterRustBuffer<Anal
         }
     }
 
-    override fun write(value: AnalysisFrame?, buf: ByteBuffer) {
+    override fun write(
+        value: AnalysisFrame?,
+        buf: ByteBuffer,
+    ) {
         if (value == null) {
             buf.put(0)
         } else {
@@ -7503,13 +8666,10 @@ public object FfiConverterOptionalTypeAnalysisFrame: FfiConverterRustBuffer<Anal
     }
 }
 
-
-
-
 /**
  * @suppress
  */
-public object FfiConverterOptionalTypeInputDiagnostics: FfiConverterRustBuffer<InputDiagnostics?> {
+public object FfiConverterOptionalTypeInputDiagnostics : FfiConverterRustBuffer<InputDiagnostics?> {
     override fun read(buf: ByteBuffer): InputDiagnostics? {
         if (buf.get().toInt() == 0) {
             return null
@@ -7525,7 +8685,10 @@ public object FfiConverterOptionalTypeInputDiagnostics: FfiConverterRustBuffer<I
         }
     }
 
-    override fun write(value: InputDiagnostics?, buf: ByteBuffer) {
+    override fun write(
+        value: InputDiagnostics?,
+        buf: ByteBuffer,
+    ) {
         if (value == null) {
             buf.put(0)
         } else {
@@ -7535,13 +8698,10 @@ public object FfiConverterOptionalTypeInputDiagnostics: FfiConverterRustBuffer<I
     }
 }
 
-
-
-
 /**
  * @suppress
  */
-public object FfiConverterOptionalTypeLiveInput: FfiConverterRustBuffer<LiveInput?> {
+public object FfiConverterOptionalTypeLiveInput : FfiConverterRustBuffer<LiveInput?> {
     override fun read(buf: ByteBuffer): LiveInput? {
         if (buf.get().toInt() == 0) {
             return null
@@ -7557,7 +8717,10 @@ public object FfiConverterOptionalTypeLiveInput: FfiConverterRustBuffer<LiveInpu
         }
     }
 
-    override fun write(value: LiveInput?, buf: ByteBuffer) {
+    override fun write(
+        value: LiveInput?,
+        buf: ByteBuffer,
+    ) {
         if (value == null) {
             buf.put(0)
         } else {
@@ -7567,13 +8730,10 @@ public object FfiConverterOptionalTypeLiveInput: FfiConverterRustBuffer<LiveInpu
     }
 }
 
-
-
-
 /**
  * @suppress
  */
-public object FfiConverterOptionalTypeNoteSummary: FfiConverterRustBuffer<NoteSummary?> {
+public object FfiConverterOptionalTypeNoteSummary : FfiConverterRustBuffer<NoteSummary?> {
     override fun read(buf: ByteBuffer): NoteSummary? {
         if (buf.get().toInt() == 0) {
             return null
@@ -7589,7 +8749,10 @@ public object FfiConverterOptionalTypeNoteSummary: FfiConverterRustBuffer<NoteSu
         }
     }
 
-    override fun write(value: NoteSummary?, buf: ByteBuffer) {
+    override fun write(
+        value: NoteSummary?,
+        buf: ByteBuffer,
+    ) {
         if (value == null) {
             buf.put(0)
         } else {
@@ -7599,13 +8762,10 @@ public object FfiConverterOptionalTypeNoteSummary: FfiConverterRustBuffer<NoteSu
     }
 }
 
-
-
-
 /**
  * @suppress
  */
-public object FfiConverterOptionalTypePracticePoint: FfiConverterRustBuffer<PracticePoint?> {
+public object FfiConverterOptionalTypePracticePoint : FfiConverterRustBuffer<PracticePoint?> {
     override fun read(buf: ByteBuffer): PracticePoint? {
         if (buf.get().toInt() == 0) {
             return null
@@ -7621,7 +8781,10 @@ public object FfiConverterOptionalTypePracticePoint: FfiConverterRustBuffer<Prac
         }
     }
 
-    override fun write(value: PracticePoint?, buf: ByteBuffer) {
+    override fun write(
+        value: PracticePoint?,
+        buf: ByteBuffer,
+    ) {
         if (value == null) {
             buf.put(0)
         } else {
@@ -7631,13 +8794,10 @@ public object FfiConverterOptionalTypePracticePoint: FfiConverterRustBuffer<Prac
     }
 }
 
-
-
-
 /**
  * @suppress
  */
-public object FfiConverterOptionalTypeResolvedInputPolicy: FfiConverterRustBuffer<ResolvedInputPolicy?> {
+public object FfiConverterOptionalTypeResolvedInputPolicy : FfiConverterRustBuffer<ResolvedInputPolicy?> {
     override fun read(buf: ByteBuffer): ResolvedInputPolicy? {
         if (buf.get().toInt() == 0) {
             return null
@@ -7653,7 +8813,10 @@ public object FfiConverterOptionalTypeResolvedInputPolicy: FfiConverterRustBuffe
         }
     }
 
-    override fun write(value: ResolvedInputPolicy?, buf: ByteBuffer) {
+    override fun write(
+        value: ResolvedInputPolicy?,
+        buf: ByteBuffer,
+    ) {
         if (value == null) {
             buf.put(0)
         } else {
@@ -7663,13 +8826,10 @@ public object FfiConverterOptionalTypeResolvedInputPolicy: FfiConverterRustBuffe
     }
 }
 
-
-
-
 /**
  * @suppress
  */
-public object FfiConverterOptionalTypeTunarEvent: FfiConverterRustBuffer<TunarEvent?> {
+public object FfiConverterOptionalTypeTunarEvent : FfiConverterRustBuffer<TunarEvent?> {
     override fun read(buf: ByteBuffer): TunarEvent? {
         if (buf.get().toInt() == 0) {
             return null
@@ -7685,7 +8845,10 @@ public object FfiConverterOptionalTypeTunarEvent: FfiConverterRustBuffer<TunarEv
         }
     }
 
-    override fun write(value: TunarEvent?, buf: ByteBuffer) {
+    override fun write(
+        value: TunarEvent?,
+        buf: ByteBuffer,
+    ) {
         if (value == null) {
             buf.put(0)
         } else {
@@ -7695,13 +8858,10 @@ public object FfiConverterOptionalTypeTunarEvent: FfiConverterRustBuffer<TunarEv
     }
 }
 
-
-
-
 /**
  * @suppress
  */
-public object FfiConverterOptionalTypeWindChart: FfiConverterRustBuffer<WindChart?> {
+public object FfiConverterOptionalTypeWindChart : FfiConverterRustBuffer<WindChart?> {
     override fun read(buf: ByteBuffer): WindChart? {
         if (buf.get().toInt() == 0) {
             return null
@@ -7717,7 +8877,10 @@ public object FfiConverterOptionalTypeWindChart: FfiConverterRustBuffer<WindChar
         }
     }
 
-    override fun write(value: WindChart?, buf: ByteBuffer) {
+    override fun write(
+        value: WindChart?,
+        buf: ByteBuffer,
+    ) {
         if (value == null) {
             buf.put(0)
         } else {
@@ -7727,13 +8890,10 @@ public object FfiConverterOptionalTypeWindChart: FfiConverterRustBuffer<WindChar
     }
 }
 
-
-
-
 /**
  * @suppress
  */
-public object FfiConverterSequenceFloat: FfiConverterRustBuffer<List<kotlin.Float>> {
+public object FfiConverterSequenceFloat : FfiConverterRustBuffer<List<kotlin.Float>> {
     override fun read(buf: ByteBuffer): List<kotlin.Float> {
         val len = buf.getInt()
         return List<kotlin.Float>(len) {
@@ -7747,7 +8907,10 @@ public object FfiConverterSequenceFloat: FfiConverterRustBuffer<List<kotlin.Floa
         return sizeForLength + sizeForItems
     }
 
-    override fun write(value: List<kotlin.Float>, buf: ByteBuffer) {
+    override fun write(
+        value: List<kotlin.Float>,
+        buf: ByteBuffer,
+    ) {
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterFloat.write(it, buf)
@@ -7755,13 +8918,10 @@ public object FfiConverterSequenceFloat: FfiConverterRustBuffer<List<kotlin.Floa
     }
 }
 
-
-
-
 /**
  * @suppress
  */
-public object FfiConverterSequenceTypeInstrument: FfiConverterRustBuffer<List<Instrument>> {
+public object FfiConverterSequenceTypeInstrument : FfiConverterRustBuffer<List<Instrument>> {
     override fun read(buf: ByteBuffer): List<Instrument> {
         val len = buf.getInt()
         return List<Instrument>(len) {
@@ -7775,7 +8935,10 @@ public object FfiConverterSequenceTypeInstrument: FfiConverterRustBuffer<List<In
         return sizeForLength + sizeForItems
     }
 
-    override fun write(value: List<Instrument>, buf: ByteBuffer) {
+    override fun write(
+        value: List<Instrument>,
+        buf: ByteBuffer,
+    ) {
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeInstrument.write(it, buf)
@@ -7783,13 +8946,66 @@ public object FfiConverterSequenceTypeInstrument: FfiConverterRustBuffer<List<In
     }
 }
 
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeIntervalReference : FfiConverterRustBuffer<List<IntervalReference>> {
+    override fun read(buf: ByteBuffer): List<IntervalReference> {
+        val len = buf.getInt()
+        return List<IntervalReference>(len) {
+            FfiConverterTypeIntervalReference.read(buf)
+        }
+    }
 
+    override fun allocationSize(value: List<IntervalReference>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeIntervalReference.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
 
+    override fun write(
+        value: List<IntervalReference>,
+        buf: ByteBuffer,
+    ) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeIntervalReference.write(it, buf)
+        }
+    }
+}
 
 /**
  * @suppress
  */
-public object FfiConverterSequenceTypePartial: FfiConverterRustBuffer<List<Partial>> {
+public object FfiConverterSequenceTypeMetronomePreset : FfiConverterRustBuffer<List<MetronomePreset>> {
+    override fun read(buf: ByteBuffer): List<MetronomePreset> {
+        val len = buf.getInt()
+        return List<MetronomePreset>(len) {
+            FfiConverterTypeMetronomePreset.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<MetronomePreset>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeMetronomePreset.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(
+        value: List<MetronomePreset>,
+        buf: ByteBuffer,
+    ) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeMetronomePreset.write(it, buf)
+        }
+    }
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypePartial : FfiConverterRustBuffer<List<Partial>> {
     override fun read(buf: ByteBuffer): List<Partial> {
         val len = buf.getInt()
         return List<Partial>(len) {
@@ -7803,7 +9019,10 @@ public object FfiConverterSequenceTypePartial: FfiConverterRustBuffer<List<Parti
         return sizeForLength + sizeForItems
     }
 
-    override fun write(value: List<Partial>, buf: ByteBuffer) {
+    override fun write(
+        value: List<Partial>,
+        buf: ByteBuffer,
+    ) {
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypePartial.write(it, buf)
@@ -7811,13 +9030,10 @@ public object FfiConverterSequenceTypePartial: FfiConverterRustBuffer<List<Parti
     }
 }
 
-
-
-
 /**
  * @suppress
  */
-public object FfiConverterSequenceTypePracticePoint: FfiConverterRustBuffer<List<PracticePoint>> {
+public object FfiConverterSequenceTypePracticePoint : FfiConverterRustBuffer<List<PracticePoint>> {
     override fun read(buf: ByteBuffer): List<PracticePoint> {
         val len = buf.getInt()
         return List<PracticePoint>(len) {
@@ -7831,7 +9047,10 @@ public object FfiConverterSequenceTypePracticePoint: FfiConverterRustBuffer<List
         return sizeForLength + sizeForItems
     }
 
-    override fun write(value: List<PracticePoint>, buf: ByteBuffer) {
+    override fun write(
+        value: List<PracticePoint>,
+        buf: ByteBuffer,
+    ) {
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypePracticePoint.write(it, buf)
@@ -7839,13 +9058,10 @@ public object FfiConverterSequenceTypePracticePoint: FfiConverterRustBuffer<List
     }
 }
 
-
-
-
 /**
  * @suppress
  */
-public object FfiConverterSequenceTypePracticeSnapshot: FfiConverterRustBuffer<List<PracticeSnapshot>> {
+public object FfiConverterSequenceTypePracticeSnapshot : FfiConverterRustBuffer<List<PracticeSnapshot>> {
     override fun read(buf: ByteBuffer): List<PracticeSnapshot> {
         val len = buf.getInt()
         return List<PracticeSnapshot>(len) {
@@ -7859,7 +9075,10 @@ public object FfiConverterSequenceTypePracticeSnapshot: FfiConverterRustBuffer<L
         return sizeForLength + sizeForItems
     }
 
-    override fun write(value: List<PracticeSnapshot>, buf: ByteBuffer) {
+    override fun write(
+        value: List<PracticeSnapshot>,
+        buf: ByteBuffer,
+    ) {
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypePracticeSnapshot.write(it, buf)
@@ -7867,13 +9086,10 @@ public object FfiConverterSequenceTypePracticeSnapshot: FfiConverterRustBuffer<L
     }
 }
 
-
-
-
 /**
  * @suppress
  */
-public object FfiConverterSequenceTypePracticeSummary: FfiConverterRustBuffer<List<PracticeSummary>> {
+public object FfiConverterSequenceTypePracticeSummary : FfiConverterRustBuffer<List<PracticeSummary>> {
     override fun read(buf: ByteBuffer): List<PracticeSummary> {
         val len = buf.getInt()
         return List<PracticeSummary>(len) {
@@ -7887,7 +9103,10 @@ public object FfiConverterSequenceTypePracticeSummary: FfiConverterRustBuffer<Li
         return sizeForLength + sizeForItems
     }
 
-    override fun write(value: List<PracticeSummary>, buf: ByteBuffer) {
+    override fun write(
+        value: List<PracticeSummary>,
+        buf: ByteBuffer,
+    ) {
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypePracticeSummary.write(it, buf)
@@ -7895,13 +9114,10 @@ public object FfiConverterSequenceTypePracticeSummary: FfiConverterRustBuffer<Li
     }
 }
 
-
-
-
 /**
  * @suppress
  */
-public object FfiConverterSequenceTypePracticeTracePoint: FfiConverterRustBuffer<List<PracticeTracePoint>> {
+public object FfiConverterSequenceTypePracticeTracePoint : FfiConverterRustBuffer<List<PracticeTracePoint>> {
     override fun read(buf: ByteBuffer): List<PracticeTracePoint> {
         val len = buf.getInt()
         return List<PracticeTracePoint>(len) {
@@ -7915,7 +9131,10 @@ public object FfiConverterSequenceTypePracticeTracePoint: FfiConverterRustBuffer
         return sizeForLength + sizeForItems
     }
 
-    override fun write(value: List<PracticeTracePoint>, buf: ByteBuffer) {
+    override fun write(
+        value: List<PracticeTracePoint>,
+        buf: ByteBuffer,
+    ) {
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypePracticeTracePoint.write(it, buf)
@@ -7923,13 +9142,38 @@ public object FfiConverterSequenceTypePracticeTracePoint: FfiConverterRustBuffer
     }
 }
 
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeProFeatureSpec : FfiConverterRustBuffer<List<ProFeatureSpec>> {
+    override fun read(buf: ByteBuffer): List<ProFeatureSpec> {
+        val len = buf.getInt()
+        return List<ProFeatureSpec>(len) {
+            FfiConverterTypeProFeatureSpec.read(buf)
+        }
+    }
 
+    override fun allocationSize(value: List<ProFeatureSpec>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeProFeatureSpec.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
 
+    override fun write(
+        value: List<ProFeatureSpec>,
+        buf: ByteBuffer,
+    ) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeProFeatureSpec.write(it, buf)
+        }
+    }
+}
 
 /**
  * @suppress
  */
-public object FfiConverterSequenceTypeReferenceTone: FfiConverterRustBuffer<List<ReferenceTone>> {
+public object FfiConverterSequenceTypeReferenceTone : FfiConverterRustBuffer<List<ReferenceTone>> {
     override fun read(buf: ByteBuffer): List<ReferenceTone> {
         val len = buf.getInt()
         return List<ReferenceTone>(len) {
@@ -7943,7 +9187,10 @@ public object FfiConverterSequenceTypeReferenceTone: FfiConverterRustBuffer<List
         return sizeForLength + sizeForItems
     }
 
-    override fun write(value: List<ReferenceTone>, buf: ByteBuffer) {
+    override fun write(
+        value: List<ReferenceTone>,
+        buf: ByteBuffer,
+    ) {
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeReferenceTone.write(it, buf)
@@ -7951,13 +9198,10 @@ public object FfiConverterSequenceTypeReferenceTone: FfiConverterRustBuffer<List
     }
 }
 
-
-
-
 /**
  * @suppress
  */
-public object FfiConverterSequenceTypeStringSpec: FfiConverterRustBuffer<List<StringSpec>> {
+public object FfiConverterSequenceTypeStringSpec : FfiConverterRustBuffer<List<StringSpec>> {
     override fun read(buf: ByteBuffer): List<StringSpec> {
         val len = buf.getInt()
         return List<StringSpec>(len) {
@@ -7971,7 +9215,10 @@ public object FfiConverterSequenceTypeStringSpec: FfiConverterRustBuffer<List<St
         return sizeForLength + sizeForItems
     }
 
-    override fun write(value: List<StringSpec>, buf: ByteBuffer) {
+    override fun write(
+        value: List<StringSpec>,
+        buf: ByteBuffer,
+    ) {
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeStringSpec.write(it, buf)
@@ -7979,13 +9226,10 @@ public object FfiConverterSequenceTypeStringSpec: FfiConverterRustBuffer<List<St
     }
 }
 
-
-
-
 /**
  * @suppress
  */
-public object FfiConverterSequenceTypeTickInfo: FfiConverterRustBuffer<List<TickInfo>> {
+public object FfiConverterSequenceTypeTickInfo : FfiConverterRustBuffer<List<TickInfo>> {
     override fun read(buf: ByteBuffer): List<TickInfo> {
         val len = buf.getInt()
         return List<TickInfo>(len) {
@@ -7999,7 +9243,10 @@ public object FfiConverterSequenceTypeTickInfo: FfiConverterRustBuffer<List<Tick
         return sizeForLength + sizeForItems
     }
 
-    override fun write(value: List<TickInfo>, buf: ByteBuffer) {
+    override fun write(
+        value: List<TickInfo>,
+        buf: ByteBuffer,
+    ) {
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeTickInfo.write(it, buf)
@@ -8007,13 +9254,10 @@ public object FfiConverterSequenceTypeTickInfo: FfiConverterRustBuffer<List<Tick
     }
 }
 
-
-
-
 /**
  * @suppress
  */
-public object FfiConverterSequenceTypeTongyinOption: FfiConverterRustBuffer<List<TongyinOption>> {
+public object FfiConverterSequenceTypeTongyinOption : FfiConverterRustBuffer<List<TongyinOption>> {
     override fun read(buf: ByteBuffer): List<TongyinOption> {
         val len = buf.getInt()
         return List<TongyinOption>(len) {
@@ -8027,7 +9271,10 @@ public object FfiConverterSequenceTypeTongyinOption: FfiConverterRustBuffer<List
         return sizeForLength + sizeForItems
     }
 
-    override fun write(value: List<TongyinOption>, buf: ByteBuffer) {
+    override fun write(
+        value: List<TongyinOption>,
+        buf: ByteBuffer,
+    ) {
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeTongyinOption.write(it, buf)
@@ -8035,13 +9282,10 @@ public object FfiConverterSequenceTypeTongyinOption: FfiConverterRustBuffer<List
     }
 }
 
-
-
-
 /**
  * @suppress
  */
-public object FfiConverterSequenceTypeToolTone: FfiConverterRustBuffer<List<ToolTone>> {
+public object FfiConverterSequenceTypeToolTone : FfiConverterRustBuffer<List<ToolTone>> {
     override fun read(buf: ByteBuffer): List<ToolTone> {
         val len = buf.getInt()
         return List<ToolTone>(len) {
@@ -8055,7 +9299,10 @@ public object FfiConverterSequenceTypeToolTone: FfiConverterRustBuffer<List<Tool
         return sizeForLength + sizeForItems
     }
 
-    override fun write(value: List<ToolTone>, buf: ByteBuffer) {
+    override fun write(
+        value: List<ToolTone>,
+        buf: ByteBuffer,
+    ) {
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeToolTone.write(it, buf)
@@ -8063,13 +9310,10 @@ public object FfiConverterSequenceTypeToolTone: FfiConverterRustBuffer<List<Tool
     }
 }
 
-
-
-
 /**
  * @suppress
  */
-public object FfiConverterSequenceTypeTuning: FfiConverterRustBuffer<List<Tuning>> {
+public object FfiConverterSequenceTypeTuning : FfiConverterRustBuffer<List<Tuning>> {
     override fun read(buf: ByteBuffer): List<Tuning> {
         val len = buf.getInt()
         return List<Tuning>(len) {
@@ -8083,7 +9327,10 @@ public object FfiConverterSequenceTypeTuning: FfiConverterRustBuffer<List<Tuning
         return sizeForLength + sizeForItems
     }
 
-    override fun write(value: List<Tuning>, buf: ByteBuffer) {
+    override fun write(
+        value: List<Tuning>,
+        buf: ByteBuffer,
+    ) {
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeTuning.write(it, buf)
@@ -8091,13 +9338,10 @@ public object FfiConverterSequenceTypeTuning: FfiConverterRustBuffer<List<Tuning
     }
 }
 
-
-
-
 /**
  * @suppress
  */
-public object FfiConverterSequenceTypeWindFingering: FfiConverterRustBuffer<List<WindFingering>> {
+public object FfiConverterSequenceTypeWindFingering : FfiConverterRustBuffer<List<WindFingering>> {
     override fun read(buf: ByteBuffer): List<WindFingering> {
         val len = buf.getInt()
         return List<WindFingering>(len) {
@@ -8111,7 +9355,10 @@ public object FfiConverterSequenceTypeWindFingering: FfiConverterRustBuffer<List
         return sizeForLength + sizeForItems
     }
 
-    override fun write(value: List<WindFingering>, buf: ByteBuffer) {
+    override fun write(
+        value: List<WindFingering>,
+        buf: ByteBuffer,
+    ) {
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeWindFingering.write(it, buf)
@@ -8119,13 +9366,10 @@ public object FfiConverterSequenceTypeWindFingering: FfiConverterRustBuffer<List
     }
 }
 
-
-
-
 /**
  * @suppress
  */
-public object FfiConverterSequenceTypeWindVariant: FfiConverterRustBuffer<List<WindVariant>> {
+public object FfiConverterSequenceTypeWindVariant : FfiConverterRustBuffer<List<WindVariant>> {
     override fun read(buf: ByteBuffer): List<WindVariant> {
         val len = buf.getInt()
         return List<WindVariant>(len) {
@@ -8139,7 +9383,10 @@ public object FfiConverterSequenceTypeWindVariant: FfiConverterRustBuffer<List<W
         return sizeForLength + sizeForItems
     }
 
-    override fun write(value: List<WindVariant>, buf: ByteBuffer) {
+    override fun write(
+        value: List<WindVariant>,
+        buf: ByteBuffer,
+    ) {
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeWindVariant.write(it, buf)
@@ -8147,13 +9394,10 @@ public object FfiConverterSequenceTypeWindVariant: FfiConverterRustBuffer<List<W
     }
 }
 
-
-
-
 /**
  * @suppress
  */
-public object FfiConverterSequenceTypeHoleMark: FfiConverterRustBuffer<List<HoleMark>> {
+public object FfiConverterSequenceTypeHoleMark : FfiConverterRustBuffer<List<HoleMark>> {
     override fun read(buf: ByteBuffer): List<HoleMark> {
         val len = buf.getInt()
         return List<HoleMark>(len) {
@@ -8167,7 +9411,10 @@ public object FfiConverterSequenceTypeHoleMark: FfiConverterRustBuffer<List<Hole
         return sizeForLength + sizeForItems
     }
 
-    override fun write(value: List<HoleMark>, buf: ByteBuffer) {
+    override fun write(
+        value: List<HoleMark>,
+        buf: ByteBuffer,
+    ) {
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeHoleMark.write(it, buf)
@@ -8175,13 +9422,10 @@ public object FfiConverterSequenceTypeHoleMark: FfiConverterRustBuffer<List<Hole
     }
 }
 
-
-
-
 /**
  * @suppress
  */
-public object FfiConverterSequenceTypeTickAccent: FfiConverterRustBuffer<List<TickAccent>> {
+public object FfiConverterSequenceTypeTickAccent : FfiConverterRustBuffer<List<TickAccent>> {
     override fun read(buf: ByteBuffer): List<TickAccent> {
         val len = buf.getInt()
         return List<TickAccent>(len) {
@@ -8195,136 +9439,345 @@ public object FfiConverterSequenceTypeTickAccent: FfiConverterRustBuffer<List<Ti
         return sizeForLength + sizeForItems
     }
 
-    override fun write(value: List<TickAccent>, buf: ByteBuffer) {
+    override fun write(
+        value: List<TickAccent>,
+        buf: ByteBuffer,
+    ) {
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeTickAccent.write(it, buf)
         }
     }
 }
-        /**
-         * 两频率间的音分差：1200·log2(freq/target)（§4 公式）。无效输入（≤0）返回 None。
-         */ fun `centsBetween`(`freqHz`: kotlin.Double, `targetHz`: kotlin.Double): kotlin.Double? {
-            return FfiConverterOptionalDouble.lift(
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_func_cents_between(
-        FfiConverterDouble.lower(`freqHz`),FfiConverterDouble.lower(`targetHz`),_status)
-}
+
+/**
+ * 两频率间的音分差：1200·log2(freq/target)（§4 公式）。无效输入（≤0）返回 None。
+ */
+fun `centsBetween`(
+    `freqHz`: kotlin.Double,
+    `targetHz`: kotlin.Double,
+): kotlin.Double? =
+    FfiConverterOptionalDouble.lift(
+        uniffiRustCall { _status ->
+            UniffiLib.INSTANCE.uniffi_tunar_core_fn_func_cents_between(
+                FfiConverterDouble.lower(`freqHz`),
+                FfiConverterDouble.lower(`targetHz`),
+                _status,
+            )
+        },
     )
-    }
 
-
-        /**
-         * 平台一致的初始偏好。
-         */ fun `defaultInputPolicy`(): InputPolicy {
-            return FfiConverterTypeInputPolicy.lift(
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_func_default_input_policy(
-        _status)
-}
+/**
+ * 解析并严格校验节拍器预设 JSON。
+ */
+@Throws(MetronomePresetException::class)
+fun `decodeMetronomePresetsJson`(`json`: kotlin.String): List<MetronomePreset> =
+    FfiConverterSequenceTypeMetronomePreset.lift(
+        uniffiRustCallWithError(MetronomePresetException) { _status ->
+            UniffiLib.INSTANCE.uniffi_tunar_core_fn_func_decode_metronome_presets_json(FfiConverterString.lower(`json`), _status)
+        },
     )
-    }
 
-
-        /**
-         * 平台启动时的空状态，不需创建音频硬件。
-         */ fun `defaultInputStatus`(): InputStatus {
-            return FfiConverterTypeInputStatus.lift(
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_func_default_input_status(
-        _status)
-}
+/**
+ * 平台一致的初始偏好。
+ */
+fun `defaultInputPolicy`(): InputPolicy =
+    FfiConverterTypeInputPolicy.lift(
+        uniffiRustCall { _status ->
+            UniffiLib.INSTANCE.uniffi_tunar_core_fn_func_default_input_policy(_status)
+        },
     )
-    }
 
-
-        /**
-         * 列出全部乐器。
-         */ fun `listInstruments`(): List<Instrument> {
-            return FfiConverterSequenceTypeInstrument.lift(
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_func_list_instruments(
-        _status)
-}
+/**
+ * 平台启动时的空状态，不需创建音频硬件。
+ */
+fun `defaultInputStatus`(): InputStatus =
+    FfiConverterTypeInputStatus.lift(
+        uniffiRustCall { _status ->
+            UniffiLib.INSTANCE.uniffi_tunar_core_fn_func_default_input_status(_status)
+        },
     )
-    }
 
-
-        /**
-         * 列出小工具页的全部固定音频，按展示顺序。
-         */ fun `listToolTones`(): List<ToolTone> {
-            return FfiConverterSequenceTypeToolTone.lift(
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_func_list_tool_tones(
-        _status)
-}
+/**
+ * 返回默认的 4 条节拍器预设模板。
+ */
+fun `defaultMetronomePresets`(): List<MetronomePreset> =
+    FfiConverterSequenceTypeMetronomePreset.lift(
+        uniffiRustCall { _status ->
+            UniffiLib.INSTANCE.uniffi_tunar_core_fn_func_default_metronome_presets(_status)
+        },
     )
-    }
 
-
-        /**
-         * 列出某弦乐器的全部定弦（频率按 A4=440，唱名按乐器习惯调简谱）。
-         */ fun `listTunings`(`instrumentId`: kotlin.String): List<Tuning> {
-            return FfiConverterSequenceTypeTuning.lift(
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_func_list_tunings(
-        FfiConverterString.lower(`instrumentId`),_status)
-}
+/**
+ * 校验整套节拍器预设列表并编码为 UTF-8 JSON。
+ */
+@Throws(MetronomePresetException::class)
+fun `encodeMetronomePresetsJson`(`presets`: List<MetronomePreset>): kotlin.String =
+    FfiConverterString.lift(
+        uniffiRustCallWithError(MetronomePresetException) { _status ->
+            UniffiLib.INSTANCE.uniffi_tunar_core_fn_func_encode_metronome_presets_json(
+                FfiConverterSequenceTypeMetronomePreset.lower(`presets`),
+                _status,
+            )
+        },
     )
-    }
 
-
-        /**
-         * 列出某管乐器的全部型号（调性/尺寸 × 孔制）。
-         *
-         * 顺序即优先级：洞箫首项为「G 调 · 8 孔」，作为默认型号。
-         */ fun `listWindVariants`(`instrumentId`: kotlin.String): List<WindVariant> {
-            return FfiConverterSequenceTypeWindVariant.lift(
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_func_list_wind_variants(
-        FfiConverterString.lower(`instrumentId`),_status)
-}
+/**
+ * 根据永久买断标记、试用过期时间与当前时间戳评估用户权益状态。
+ */
+fun `evaluateEntitlement`(
+    `lifetimeUnlocked`: kotlin.Boolean,
+    `trialExpiresAtEpochSecs`: kotlin.ULong?,
+    `nowEpochSecs`: kotlin.ULong,
+): EntitlementState =
+    FfiConverterTypeEntitlementState.lift(
+        uniffiRustCall { _status ->
+            UniffiLib.INSTANCE.uniffi_tunar_core_fn_func_evaluate_entitlement(
+                FfiConverterBoolean.lower(`lifetimeUnlocked`),
+                FfiConverterOptionalULong.lower(`trialExpiresAtEpochSecs`),
+                FfiConverterULong.lower(`nowEpochSecs`),
+                _status,
+            )
+        },
     )
-    }
 
-
-        /**
-         * 按当前 A4 校准基准换算 MIDI 音高频率（Hz）；A4 无效时安全回退 440Hz。
-         */ fun `midiToFreq`(`midi`: kotlin.Int, `a4Hz`: kotlin.Double): kotlin.Double {
-            return FfiConverterDouble.lift(
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_func_midi_to_freq(
-        FfiConverterInt.lower(`midi`),FfiConverterDouble.lower(`a4Hz`),_status)
-}
+/**
+ * 授予一次激励试用并返回更新后的过期时间戳（Unix epoch 秒）。
+ */
+fun `grantRewardedTrial`(
+    `currentExpiresAtEpochSecs`: kotlin.ULong?,
+    `nowEpochSecs`: kotlin.ULong,
+    `durationSecs`: kotlin.ULong,
+): kotlin.ULong =
+    FfiConverterULong.lift(
+        uniffiRustCall { _status ->
+            UniffiLib.INSTANCE.uniffi_tunar_core_fn_func_grant_rewarded_trial(
+                FfiConverterOptionalULong.lower(`currentExpiresAtEpochSecs`),
+                FfiConverterULong.lower(`nowEpochSecs`),
+                FfiConverterULong.lower(`durationSecs`),
+                _status,
+            )
+        },
     )
-    }
 
-
-        /**
-         * 任意 MIDI 音的唱名（按唱名体系与调式；乐器面板弦/孔唱名随用户配置重算用）。
-         */ fun `solfegeForMidi`(`system`: SolfegeSystem, `key`: KeyMode, `midi`: kotlin.Int): kotlin.String {
-            return FfiConverterString.lift(
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_func_solfege_for_midi(
-        FfiConverterTypeSolfegeSystem.lower(`system`),FfiConverterTypeKeyMode.lower(`key`),FfiConverterInt.lower(`midi`),_status)
-}
+/**
+ * 判断给定权益状态是否解锁指定功能。
+ */
+fun `isFeatureUnlocked`(
+    `state`: EntitlementState,
+    `feature`: ProFeature,
+): kotlin.Boolean =
+    FfiConverterBoolean.lift(
+        uniffiRustCall { _status ->
+            UniffiLib.INSTANCE.uniffi_tunar_core_fn_func_is_feature_unlocked(
+                FfiConverterTypeEntitlementState.lower(`state`),
+                FfiConverterTypeProFeature.lower(`feature`),
+                _status,
+            )
+        },
     )
-    }
 
-
-        /**
-         * 某型号在指定筒音唱名级与范围下的孔位指法表。
-         *
-         * `tongyin_degree` 为筒音相对宫音的半音数 0–11（7=作5、0=作1、2=作2），越界按 12 取模；
-         * 固定音阶类型号（尺八）忽略该参数与 `Chromatic` 范围。未知型号返回 `None`。
-         */ fun `windFingeringChart`(`variantId`: kotlin.String, `tongyinDegree`: kotlin.UByte, `scope`: FingeringScope): WindChart? {
-            return FfiConverterOptionalTypeWindChart.lift(
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_tunar_core_fn_func_wind_fingering_chart(
-        FfiConverterString.lower(`variantId`),FfiConverterUByte.lower(`tongyinDegree`),FfiConverterTypeFingeringScope.lower(`scope`),_status)
-}
+/**
+ * 判断节拍器音色是否需要 Pro 权益。
+ */
+fun `isMetronomeSoundPro`(`soundId`: kotlin.String): kotlin.Boolean =
+    FfiConverterBoolean.lift(
+        uniffiRustCall { _status ->
+            UniffiLib.INSTANCE.uniffi_tunar_core_fn_func_is_metronome_sound_pro(FfiConverterString.lower(`soundId`), _status)
+        },
     )
-    }
 
+/**
+ * 判断弦乐器定弦是否需要 Pro 权益。
+ */
+fun `isStringTuningPro`(
+    `instrumentId`: kotlin.String,
+    `tuningId`: kotlin.String,
+): kotlin.Boolean =
+    FfiConverterBoolean.lift(
+        uniffiRustCall { _status ->
+            UniffiLib.INSTANCE.uniffi_tunar_core_fn_func_is_string_tuning_pro(
+                FfiConverterString.lower(`instrumentId`),
+                FfiConverterString.lower(`tuningId`),
+                _status,
+            )
+        },
+    )
 
+/**
+ * 判断管乐器型号/孔制是否需要 Pro 权益。
+ */
+fun `isWindVariantPro`(
+    `instrumentId`: kotlin.String,
+    `variantId`: kotlin.String,
+): kotlin.Boolean =
+    FfiConverterBoolean.lift(
+        uniffiRustCall { _status ->
+            UniffiLib.INSTANCE.uniffi_tunar_core_fn_func_is_wind_variant_pro(
+                FfiConverterString.lower(`instrumentId`),
+                FfiConverterString.lower(`variantId`),
+                _status,
+            )
+        },
+    )
 
+/**
+ * 列出全部乐器。
+ */
+fun `listInstruments`(): List<Instrument> =
+    FfiConverterSequenceTypeInstrument.lift(
+        uniffiRustCall { _status ->
+            UniffiLib.INSTANCE.uniffi_tunar_core_fn_func_list_instruments(_status)
+        },
+    )
+
+/**
+ * 生成纯律或三分损益五声的音程比例参考表。
+ */
+fun `listIntervalReferences`(
+    `rootHz`: kotlin.Double,
+    `a4Hz`: kotlin.Double,
+    `ratioSet`: IntervalRatioSet,
+): List<IntervalReference> =
+    FfiConverterSequenceTypeIntervalReference.lift(
+        uniffiRustCall { _status ->
+            UniffiLib.INSTANCE.uniffi_tunar_core_fn_func_list_interval_references(
+                FfiConverterDouble.lower(`rootHz`),
+                FfiConverterDouble.lower(`a4Hz`),
+                FfiConverterTypeIntervalRatioSet.lower(`ratioSet`),
+                _status,
+            )
+        },
+    )
+
+/**
+ * 列出全部 Pro 权益的双语说明目录。
+ */
+fun `listProFeatures`(): List<ProFeatureSpec> =
+    FfiConverterSequenceTypeProFeatureSpec.lift(
+        uniffiRustCall { _status ->
+            UniffiLib.INSTANCE.uniffi_tunar_core_fn_func_list_pro_features(_status)
+        },
+    )
+
+/**
+ * 列出小工具页的全部固定音频，按展示顺序。
+ */
+fun `listToolTones`(): List<ToolTone> =
+    FfiConverterSequenceTypeToolTone.lift(
+        uniffiRustCall { _status ->
+            UniffiLib.INSTANCE.uniffi_tunar_core_fn_func_list_tool_tones(_status)
+        },
+    )
+
+/**
+ * 列出某弦乐器的全部定弦（频率按 A4=440，唱名按乐器习惯调简谱）。
+ */
+fun `listTunings`(`instrumentId`: kotlin.String): List<Tuning> =
+    FfiConverterSequenceTypeTuning.lift(
+        uniffiRustCall { _status ->
+            UniffiLib.INSTANCE.uniffi_tunar_core_fn_func_list_tunings(FfiConverterString.lower(`instrumentId`), _status)
+        },
+    )
+
+/**
+ * 列出某管乐器的全部型号（调性/尺寸 × 孔制）。
+ *
+ * 顺序即优先级：洞箫首项为「G 调 · 8 孔」，作为默认型号。
+ */
+fun `listWindVariants`(`instrumentId`: kotlin.String): List<WindVariant> =
+    FfiConverterSequenceTypeWindVariant.lift(
+        uniffiRustCall { _status ->
+            UniffiLib.INSTANCE.uniffi_tunar_core_fn_func_list_wind_variants(FfiConverterString.lower(`instrumentId`), _status)
+        },
+    )
+
+/**
+ * 按当前 A4 校准基准换算 MIDI 音高频率（Hz）；A4 无效时安全回退 440Hz。
+ */
+fun `midiToFreq`(
+    `midi`: kotlin.Int,
+    `a4Hz`: kotlin.Double,
+): kotlin.Double =
+    FfiConverterDouble.lift(
+        uniffiRustCall { _status ->
+            UniffiLib.INSTANCE.uniffi_tunar_core_fn_func_midi_to_freq(
+                FfiConverterInt.lower(`midi`),
+                FfiConverterDouble.lower(`a4Hz`),
+                _status,
+            )
+        },
+    )
+
+/**
+ * 按音色、采样率与音量计算安全无削波的参考音谐波增益配置。
+ */
+fun `referenceToneProfile`(
+    `frequencyHz`: kotlin.Double,
+    `sampleRate`: kotlin.Double,
+    `timbre`: ReferenceTimbre,
+    `volume`: kotlin.Float,
+): ReferenceToneProfile =
+    FfiConverterTypeReferenceToneProfile.lift(
+        uniffiRustCall { _status ->
+            UniffiLib.INSTANCE.uniffi_tunar_core_fn_func_reference_tone_profile(
+                FfiConverterDouble.lower(`frequencyHz`),
+                FfiConverterDouble.lower(`sampleRate`),
+                FfiConverterTypeReferenceTimbre.lower(`timbre`),
+                FfiConverterFloat.lower(`volume`),
+                _status,
+            )
+        },
+    )
+
+/**
+ * 任意 MIDI 音的唱名（按唱名体系与调式；乐器面板弦/孔唱名随用户配置重算用）。
+ */
+fun `solfegeForMidi`(
+    `system`: SolfegeSystem,
+    `key`: KeyMode,
+    `midi`: kotlin.Int,
+): kotlin.String =
+    FfiConverterString.lift(
+        uniffiRustCall { _status ->
+            UniffiLib.INSTANCE.uniffi_tunar_core_fn_func_solfege_for_midi(
+                FfiConverterTypeSolfegeSystem.lower(`system`),
+                FfiConverterTypeKeyMode.lower(`key`),
+                FfiConverterInt.lower(`midi`),
+                _status,
+            )
+        },
+    )
+
+/**
+ * 校验并规范化单条节拍器预设。
+ */
+@Throws(MetronomePresetException::class)
+fun `validateMetronomePreset`(`preset`: MetronomePreset): MetronomePreset =
+    FfiConverterTypeMetronomePreset.lift(
+        uniffiRustCallWithError(MetronomePresetException) { _status ->
+            UniffiLib.INSTANCE.uniffi_tunar_core_fn_func_validate_metronome_preset(FfiConverterTypeMetronomePreset.lower(`preset`), _status)
+        },
+    )
+
+/**
+ * 某型号在指定筒音唱名级与范围下的孔位指法表。
+ *
+ * `tongyin_degree` 为筒音相对宫音的半音数 0–11（7=作5、0=作1、2=作2），越界按 12 取模；
+ * 固定音阶类型号（尺八）忽略该参数与 `Chromatic` 范围。未知型号返回 `None`。
+ */
+fun `windFingeringChart`(
+    `variantId`: kotlin.String,
+    `tongyinDegree`: kotlin.UByte,
+    `scope`: FingeringScope,
+): WindChart? =
+    FfiConverterOptionalTypeWindChart.lift(
+        uniffiRustCall { _status ->
+            UniffiLib.INSTANCE.uniffi_tunar_core_fn_func_wind_fingering_chart(
+                FfiConverterString.lower(`variantId`),
+                FfiConverterUByte.lower(`tongyinDegree`),
+                FfiConverterTypeFingeringScope.lower(`scope`),
+                _status,
+            )
+        },
+    )

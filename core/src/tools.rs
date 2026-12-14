@@ -15,26 +15,37 @@ pub struct ToolToneInfo {
     pub frequency_hz: f64,
 }
 
-/// 防晕车：100Hz 纯正弦波。
-pub const ANTI_MOTION_SICKNESS: ToolToneInfo = ToolToneInfo {
-    id: "anti_motion_sickness",
-    display_name: "防晕车",
-    summary: "100Hz 纯正弦波",
+/// 100Hz 低频纯音：固定声学测试信号。
+pub const ACOUSTIC_100HZ: ToolToneInfo = ToolToneInfo {
+    id: "acoustic_100hz",
+    display_name: "100Hz 低频纯音",
+    summary: "100Hz 固定纯正弦声学测试音",
     frequency_hz: 100.0,
 };
 
+/// 1kHz 声学基准音：固定声学测试信号。
+pub const ACOUSTIC_1000HZ: ToolToneInfo = ToolToneInfo {
+    id: "acoustic_1000hz",
+    display_name: "1kHz 声学基准音",
+    summary: "1000Hz 固定纯正弦测试音",
+    frequency_hz: 1000.0,
+};
+
 /// 按展示顺序排列的全部小工具音频。
-pub const TOOL_TONES: [ToolToneInfo; 1] = [ANTI_MOTION_SICKNESS];
+pub const TOOL_TONES: [ToolToneInfo; 2] = [ACOUSTIC_100HZ, ACOUSTIC_1000HZ];
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn anti_motion_sickness_is_a_100hz_sine() {
-        assert_eq!(TOOL_TONES[0].id, "anti_motion_sickness");
-        assert_eq!(TOOL_TONES[0].display_name, "防晕车");
+    fn acoustic_tool_tones_are_neutral_fixed_sines() {
+        assert_eq!(TOOL_TONES[0].id, "acoustic_100hz");
+        assert_eq!(TOOL_TONES[0].display_name, "100Hz 低频纯音");
         assert_eq!(TOOL_TONES[0].frequency_hz, 100.0);
+        assert_eq!(TOOL_TONES[1].id, "acoustic_1000hz");
+        assert_eq!(TOOL_TONES[1].display_name, "1kHz 声学基准音");
+        assert_eq!(TOOL_TONES[1].frequency_hz, 1000.0);
     }
 
     #[test]

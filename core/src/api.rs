@@ -10,9 +10,19 @@ use crate::{
     fingering, metronome, note, pitch, reference, signal, smooth, solfege, spectrum, tools, tuning,
 };
 
+pub use crate::entitlement::{
+    EntitlementState, EntitlementTier, MAX_TRIAL_WINDOW_SECS, ProFeature, ProFeatureSpec,
+    REWARDED_TRIAL_DURATION_SECS,
+};
 pub use crate::input_policy::*;
 use crate::input_policy::{InputDecision, InputRuntime, hold_visible};
+pub use crate::metronome_preset::{
+    MAX_METRONOME_PRESETS, MAX_PRESET_NAME_CHARS, MetronomePreset, MetronomePresetError,
+};
 pub use crate::practice::*;
+pub use crate::reference::{
+    IntervalRatioSet, IntervalReference, ReferenceTimbre, ReferenceToneProfile,
+};
 pub use crate::signal::SignalState;
 
 // ============================ 枚举 ============================
@@ -732,11 +742,11 @@ fn hole_mark_of(c: char) -> HoleMark {
 /// 小工具页的一条固定音频（纯正弦波，频率不随 A4 校准变化）。
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct ToolTone {
-    /// 稳定 id，如 "anti_motion_sickness"。
+    /// 稳定 id，如 "acoustic_100hz"。
     pub id: String,
-    /// 显示名，如 "防晕车"。
+    /// 显示名，如 "100Hz 低频纯音"。
     pub display_name: String,
-    /// 一行说明，如 "100Hz 纯正弦波"。
+    /// 一行说明，如 "100Hz 固定纯正弦声学测试音"。
     pub summary: String,
     /// 正弦波频率（Hz）。
     pub frequency_hz: f64,
@@ -754,6 +764,117 @@ pub fn list_tool_tones() -> Vec<ToolTone> {
             frequency_hz: tone.frequency_hz,
         })
         .collect()
+}
+
+// ============================ Pro 权益、节拍预设与音程参考 ============================
+
+/// 根据永久买断标记、试用过期时间与当前时间戳评估用户权益状态。
+#[uniffi::export]
+pub fn evaluate_entitlement(
+    lifetime_unlocked: bool,
+    trial_expires_at_epoch_secs: Option<u64>,
+    now_epoch_secs: u64,
+) -> EntitlementState {
+    crate::entitlement::evaluate_entitlement(
+        lifetime_unlocked,
+        trial_expires_at_epoch_secs,
+        now_epoch_secs,
+    )
+}
+
+/// 授予一次激励试用并返回更新后的过期时间戳（Unix epoch 秒）。
+#[uniffi::export]
+pub fn grant_rewarded_trial(
+    current_expires_at_epoch_secs: Option<u64>,
+    now_epoch_secs: u64,
+    duration_secs: u64,
+) -> u64 {
+    crate::entitlement::grant_rewarded_trial(
+        current_expires_at_epoch_secs,
+        now_epoch_secs,
+        duration_secs,
+    )
+}
+
+/// 判断给定权益状态是否解锁指定功能。
+#[uniffi::export]
+pub fn is_feature_unlocked(state: EntitlementState, feature: ProFeature) -> bool {
+    crate::entitlement::is_feature_unlocked(state, feature)
+}
+
+/// 判断弦乐器定弦是否需要 Pro 权益。
+#[uniffi::export]
+pub fn is_string_tuning_pro(instrument_id: String, tuning_id: String) -> bool {
+    crate::entitlement::is_string_tuning_pro(&instrument_id, &tuning_id)
+}
+
+/// 判断管乐器型号/孔制是否需要 Pro 权益。
+#[uniffi::export]
+pub fn is_wind_variant_pro(instrument_id: String, variant_id: String) -> bool {
+    crate::entitlement::is_wind_variant_pro(&instrument_id, &variant_id)
+}
+
+/// 判断节拍器音色是否需要 Pro 权益。
+#[uniffi::export]
+pub fn is_metronome_sound_pro(sound_id: String) -> bool {
+    crate::entitlement::is_metronome_sound_pro(&sound_id)
+}
+
+/// 列出全部 Pro 权益的双语说明目录。
+#[uniffi::export]
+pub fn list_pro_features() -> Vec<ProFeatureSpec> {
+    crate::entitlement::list_pro_features()
+}
+
+/// 返回默认的 4 条节拍器预设模板。
+#[uniffi::export]
+pub fn default_metronome_presets() -> Vec<MetronomePreset> {
+    crate::metronome_preset::default_metronome_presets()
+}
+
+/// 校验并规范化单条节拍器预设。
+#[uniffi::export]
+pub fn validate_metronome_preset(
+    preset: MetronomePreset,
+) -> Result<MetronomePreset, MetronomePresetError> {
+    crate::metronome_preset::validate_metronome_preset(preset)
+}
+
+/// 校验整套节拍器预设列表并编码为 UTF-8 JSON。
+#[uniffi::export]
+pub fn encode_metronome_presets_json(
+    presets: Vec<MetronomePreset>,
+) -> Result<String, MetronomePresetError> {
+    crate::metronome_preset::encode_metronome_presets_json(presets)
+}
+
+/// 解析并严格校验节拍器预设 JSON。
+#[uniffi::export]
+pub fn decode_metronome_presets_json(
+    json: String,
+) -> Result<Vec<MetronomePreset>, MetronomePresetError> {
+    crate::metronome_preset::decode_metronome_presets_json(&json)
+}
+
+/// 按音色、采样率与音量计算安全无削波的参考音谐波增益配置。
+#[uniffi::export]
+pub fn reference_tone_profile(
+    frequency_hz: f64,
+    sample_rate: f64,
+    timbre: ReferenceTimbre,
+    volume: f32,
+) -> ReferenceToneProfile {
+    reference::reference_tone_profile(frequency_hz, sample_rate, timbre, volume)
+}
+
+/// 生成纯律或三分损益五声的音程比例参考表。
+#[uniffi::export]
+pub fn list_interval_references(
+    root_hz: f64,
+    a4_hz: f64,
+    ratio_set: IntervalRatioSet,
+) -> Vec<IntervalReference> {
+    reference::list_interval_references(root_hz, a4_hz, ratio_set)
 }
 
 /// 两频率间的音分差：1200·log2(freq/target)（§4 公式）。无效输入（≤0）返回 None。
@@ -1435,7 +1556,7 @@ mod tests {
     #[test]
     fn list_tunings_guitar() {
         let tunings = list_tunings("guitar".to_string());
-        assert_eq!(tunings.len(), 5);
+        assert_eq!(tunings.len(), 8);
         let std = &tunings[0];
         assert_eq!(std.id, "standard");
         assert_eq!(std.strings.len(), 6);
@@ -1460,7 +1581,7 @@ mod tests {
     #[test]
     fn list_tunings_guqin_solfege() {
         let tunings = list_tunings("guqin".to_string());
-        assert_eq!(tunings.len(), 3);
+        assert_eq!(tunings.len(), 6);
         let zd = &tunings[0];
         // 正调（F 调）：唱名 5 6 1 2 3 5 6
         let sfs: Vec<&str> = zd.strings.iter().map(|s| s.solfege.as_str()).collect();

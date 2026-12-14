@@ -29,13 +29,19 @@ pub struct InstrumentDef {
 // ---- 吉他（spec-instruments §1，弦号 1=最细）----
 // E2=40 A2=45 D3=50 G3=55 B3=59 E4=64；D2=38 G2=43 A3=57 D4=62
 // 降半音：Eb2=39 Ab2=44 Db3=49 Gb3=54 Bb3=58 Eb4=63
+// Open D：D2=38 A2=45 D3=50 F#3=54 A3=57 D4=62
+// 降全音：D2=38 G2=43 C3=48 F3=53 A3=57 D4=62
+// Drop C：C2=36 G2=43 C3=48 F3=53 A3=57 D4=62
 const GUITAR_STANDARD: [f64; 6] = [64.0, 59.0, 55.0, 50.0, 45.0, 40.0];
 const GUITAR_DROP_D: [f64; 6] = [64.0, 59.0, 55.0, 50.0, 45.0, 38.0];
 const GUITAR_OPEN_G: [f64; 6] = [62.0, 59.0, 55.0, 50.0, 43.0, 38.0];
 const GUITAR_DADGAD: [f64; 6] = [62.0, 57.0, 55.0, 50.0, 45.0, 38.0];
 const GUITAR_HALF_STEP_DOWN: [f64; 6] = [63.0, 58.0, 54.0, 49.0, 44.0, 39.0];
+const GUITAR_OPEN_D: [f64; 6] = [62.0, 57.0, 54.0, 50.0, 45.0, 38.0];
+const GUITAR_FULL_STEP_DOWN: [f64; 6] = [62.0, 57.0, 53.0, 48.0, 43.0, 38.0];
+const GUITAR_DROP_C: [f64; 6] = [62.0, 57.0, 53.0, 48.0, 43.0, 36.0];
 
-const GUITAR_TUNINGS: [TuningDef; 5] = [
+const GUITAR_TUNINGS: [TuningDef; 8] = [
     TuningDef {
         id: "standard",
         display_name: "标准调弦",
@@ -60,6 +66,21 @@ const GUITAR_TUNINGS: [TuningDef; 5] = [
         id: "half_step_down",
         display_name: "降半音",
         strings: &GUITAR_HALF_STEP_DOWN,
+    },
+    TuningDef {
+        id: "open_d",
+        display_name: "Open D",
+        strings: &GUITAR_OPEN_D,
+    },
+    TuningDef {
+        id: "full_step_down",
+        display_name: "降全音 (D Standard)",
+        strings: &GUITAR_FULL_STEP_DOWN,
+    },
+    TuningDef {
+        id: "drop_c",
+        display_name: "Drop C",
+        strings: &GUITAR_DROP_C,
     },
 ];
 
@@ -94,12 +115,15 @@ const UKULELE_TUNINGS: [TuningDef; 4] = [
 ];
 
 // ---- 古琴（spec-instruments §3，弦号 1=最粗/最外侧）----
-// C3=48 D3=50 Eb3=51 F3=53 G3=55 A3=57 A#3=58 C4=60 D4=62
+// Bb2=46 C3=48 D3=50 Eb3=51 F3=53 G3=55 A3=57 A#3=58 C4=60 D4=62 Eb4=63
 const GUQIN_ZHENGDIAO: [f64; 7] = [48.0, 50.0, 53.0, 55.0, 57.0, 60.0, 62.0];
 const GUQIN_JINWUXIAN: [f64; 7] = [48.0, 50.0, 53.0, 55.0, 58.0, 60.0, 62.0];
 const GUQIN_MANJIAO: [f64; 7] = [48.0, 50.0, 51.0, 55.0, 57.0, 60.0, 62.0];
+const GUQIN_QINGSHANG: [f64; 7] = [48.0, 51.0, 53.0, 55.0, 58.0, 60.0, 63.0];
+const GUQIN_WUYI: [f64; 7] = [46.0, 50.0, 53.0, 55.0, 58.0, 60.0, 62.0];
+const GUQIN_MANSHANG: [f64; 7] = [48.0, 48.0, 53.0, 55.0, 57.0, 60.0, 62.0];
 
-const GUQIN_TUNINGS: [TuningDef; 3] = [
+const GUQIN_TUNINGS: [TuningDef; 6] = [
     TuningDef {
         id: "zhengdiao",
         display_name: "正调",
@@ -114,6 +138,21 @@ const GUQIN_TUNINGS: [TuningDef; 3] = [
         id: "manjiao",
         display_name: "慢角调",
         strings: &GUQIN_MANJIAO,
+    },
+    TuningDef {
+        id: "qingshang",
+        display_name: "清商调",
+        strings: &GUQIN_QINGSHANG,
+    },
+    TuningDef {
+        id: "wuyi",
+        display_name: "无射调",
+        strings: &GUQIN_WUYI,
+    },
+    TuningDef {
+        id: "manshang",
+        display_name: "慢商调",
+        strings: &GUQIN_MANSHANG,
     },
 ];
 
@@ -166,7 +205,7 @@ mod tests {
     #[test]
     fn guitar_string_count_and_freqs() {
         let g = find_string_instrument("guitar").unwrap();
-        assert_eq!(g.tunings.len(), 5);
+        assert_eq!(g.tunings.len(), 8);
         let std = &g.tunings[0];
         assert_eq!(std.id, "standard");
         assert_eq!(std.strings.len(), 6);
@@ -176,6 +215,9 @@ mod tests {
         assert!((midi_to_freq(std.strings[0], 440.0) - 329.6276).abs() < 0.1);
         // Drop D：6 弦 D2 ≈ 73.42Hz
         assert!((midi_to_freq(g.tunings[1].strings[5], 440.0) - 73.4162).abs() < 0.1);
+        // Drop C：6 弦 C2 ≈ 65.41Hz
+        let drop_c = g.tunings.iter().find(|t| t.id == "drop_c").unwrap();
+        assert!((midi_to_freq(drop_c.strings[5], 440.0) - 65.4064).abs() < 0.1);
     }
 
     #[test]
@@ -192,7 +234,7 @@ mod tests {
     #[test]
     fn guqin_freqs_and_a4_scaling() {
         let q = find_string_instrument("guqin").unwrap();
-        assert_eq!(q.tunings.len(), 3);
+        assert_eq!(q.tunings.len(), 6);
         let zd = &q.tunings[0];
         assert_eq!(zd.id, "zhengdiao");
         assert_eq!(zd.strings.len(), 7);
@@ -202,6 +244,14 @@ mod tests {
         assert_eq!(q.tunings[1].strings[4], 58.0);
         // 慢角调：三弦 Eb3
         assert_eq!(q.tunings[2].strings[2], 51.0);
+        // 清商调：二/五/七弦紧半音
+        assert_eq!(q.tunings[3].strings[1], 51.0);
+        assert_eq!(q.tunings[3].strings[4], 58.0);
+        assert_eq!(q.tunings[3].strings[6], 63.0);
+        // 无射调：一弦 Bb2
+        assert_eq!(q.tunings[4].strings[0], 46.0);
+        // 慢商调：二弦同大弦 C3
+        assert_eq!(q.tunings[5].strings[1], 48.0);
         // A4=442 时频率整体升高
         let f440 = midi_to_freq(zd.strings[0], 440.0);
         let f442 = midi_to_freq(zd.strings[0], 442.0);
