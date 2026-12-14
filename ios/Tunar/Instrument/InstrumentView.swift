@@ -7,6 +7,7 @@ struct InstrumentView: View {
     @Environment(\.lumen) private var palette
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var vm = InstrumentViewModel(tonePlayer: InstrumentTonePlayer())
+    @ObservedObject private var entitlement = EntitlementStore.shared
 
     @State private var animatedCents: Float = 0
     @State private var appliedLaunchOverride = false
@@ -190,15 +191,20 @@ struct InstrumentView: View {
     }
 
     private var tuningMenu: some View {
-        Menu {
+        let unlocked = entitlement.isFeatureUnlocked(.alternateStringTunings)
+        return Menu {
             ForEach(vm.tunings, id: \.id) { tuning in
+                let locked = !unlocked && entitlement.isStringTuningPro(instrumentId: vm.instrumentId, tuningId: tuning.id)
                 Button {
-                    vm.selectTuning(tuning.id)
+                    if !locked || entitlement.requireOrPrompt(.alternateStringTunings) {
+                        vm.selectTuning(tuning.id)
+                    }
                 } label: {
+                    let title = locked ? "\(tuning.displayName) · PRO" : tuning.displayName
                     if tuning.id == vm.tuningId {
-                        Label(tuning.displayName, systemImage: "checkmark")
+                        Label(title, systemImage: "checkmark")
                     } else {
-                        Text(tuning.displayName)
+                        Text(title)
                     }
                 }
             }

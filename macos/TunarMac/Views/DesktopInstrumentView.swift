@@ -5,6 +5,7 @@ struct DesktopInstrumentView: View {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var vm = InstrumentViewModel(tonePlayer: InstrumentTonePlayer())
     @StateObject private var access = MacMicrophoneAccess()
+    @ObservedObject private var entitlement = EntitlementStore.shared
 
     var body: some View {
         MacPageBackground {
@@ -93,11 +94,20 @@ struct DesktopInstrumentView: View {
     @ViewBuilder
     private var controls: some View {
         if vm.kind == .string {
+            let tuningUnlocked = entitlement.isFeatureUnlocked(.alternateStringTunings)
             let tuningPicker = Picker("定弦", selection: Binding(
                 get: { vm.tuningId },
-                set: { value in vm.selectTuning(value) }
+                set: { value in
+                    let locked = entitlement.isStringTuningPro(instrumentId: vm.instrumentId, tuningId: value)
+                    if !locked || entitlement.requireOrPrompt(.alternateStringTunings) {
+                        vm.selectTuning(value)
+                    }
+                }
             )) {
-                ForEach(vm.tunings, id: \.id) { Text($0.displayName).tag($0.id) }
+                ForEach(vm.tunings, id: \.id) { tuning in
+                    let locked = !tuningUnlocked && entitlement.isStringTuningPro(instrumentId: vm.instrumentId, tuningId: tuning.id)
+                    Text(locked ? "\(tuning.displayName) · PRO" : tuning.displayName).tag(tuning.id)
+                }
             }
             .frame(maxWidth: 260)
 
@@ -128,23 +138,44 @@ struct DesktopInstrumentView: View {
                 }
             }
         } else {
+            let windUnlocked = entitlement.isFeatureUnlocked(.windFullLibrary)
             HStack(spacing: 16) {
                 Picker("调性/型号", selection: Binding(
                     get: { vm.keyName },
-                    set: { vm.selectKey($0) }
+                    set: { name in
+                        let targetId = vm.windVariantId(keyName: name, holeSystem: vm.holeSystem) ?? ""
+                        let locked = !targetId.isEmpty && entitlement.isWindVariantPro(instrumentId: vm.instrumentId, variantId: targetId)
+                        if !locked || entitlement.requireOrPrompt(.windFullLibrary) {
+                            vm.selectKey(name)
+                        }
+                    }
                 )) {
-                    ForEach(vm.keyNames, id: \.self) { Text($0).tag($0) }
+                    ForEach(vm.keyNames, id: \.self) { name in
+                        let targetId = vm.windVariantId(keyName: name, holeSystem: vm.holeSystem) ?? ""
+                        let locked = !windUnlocked && !targetId.isEmpty && entitlement.isWindVariantPro(instrumentId: vm.instrumentId, variantId: targetId)
+                        Text(locked ? "\(name) · PRO" : name).tag(name)
+                    }
                 }
                 .frame(maxWidth: 280)
                 if vm.holeSystems.count > 1 {
                     Picker("孔制", selection: Binding(
                         get: { vm.holeSystem },
-                        set: { vm.selectHoleSystem($0) }
+                        set: { sys in
+                            let targetId = vm.windVariantId(keyName: vm.keyName, holeSystem: sys) ?? ""
+                            let locked = !targetId.isEmpty && entitlement.isWindVariantPro(instrumentId: vm.instrumentId, variantId: targetId)
+                            if !locked || entitlement.requireOrPrompt(.windFullLibrary) {
+                                vm.selectHoleSystem(sys)
+                            }
+                        }
                     )) {
-                        ForEach(vm.holeSystems, id: \.self) { Text($0).tag($0) }
+                        ForEach(vm.holeSystems, id: \.self) { sys in
+                            let targetId = vm.windVariantId(keyName: vm.keyName, holeSystem: sys) ?? ""
+                            let locked = !windUnlocked && !targetId.isEmpty && entitlement.isWindVariantPro(instrumentId: vm.instrumentId, variantId: targetId)
+                            Text(locked ? "\(sys) · PRO" : sys).tag(sys)
+                        }
                     }
                     .pickerStyle(.segmented)
-                    .frame(width: 160)
+                    .frame(width: 200)
                 }
                 Spacer()
             }

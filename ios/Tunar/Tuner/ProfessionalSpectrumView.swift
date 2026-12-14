@@ -262,6 +262,7 @@ private enum SpectrumRange: CaseIterable {
 
 private struct AnalysisCard: View {
     @Environment(\.lumen) private var palette
+    @ObservedObject private var entitlement = EntitlementStore.shared
     let musicalLive: [Float]
     let musicalPeak: [Float]
     let wideLive: [Float]
@@ -300,10 +301,18 @@ private struct AnalysisCard: View {
                 label: \.label
             )
             if mode == .spectrum {
+                let wideUnlocked = entitlement.isFeatureUnlocked(.professionalSpectrum)
+                let rangeBinding = Binding<SpectrumRange>(
+                    get: { wideUnlocked ? range : .musical },
+                    set: { next in
+                        if next == .wide && !entitlement.requireOrPrompt(.professionalSpectrum) { return }
+                        range = next
+                    }
+                )
                 CompactSelector(
                     choices: SpectrumRange.allCases,
-                    selected: $range,
-                    label: \.label
+                    selected: rangeBinding,
+                    label: { $0 == .wide && !wideUnlocked ? "\($0.label) · PRO" : $0.label }
                 )
             }
 
@@ -528,7 +537,7 @@ private struct CompactSelector<Choice: Hashable>: View {
     @Environment(\.lumen) private var palette
     let choices: [Choice]
     @Binding var selected: Choice
-    let label: KeyPath<Choice, String>
+    let label: (Choice) -> String
 
     var body: some View {
         HStack(spacing: 4) {
@@ -536,7 +545,7 @@ private struct CompactSelector<Choice: Hashable>: View {
                 Button {
                     selected = choice
                 } label: {
-                    Text(choice[keyPath: label])
+                    Text(label(choice))
                         .font(Lumen.caption)
                         .foregroundStyle(
                             selected == choice ? palette.accent : palette.inkSecondary

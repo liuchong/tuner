@@ -16,7 +16,7 @@ struct DesktopToolsView: View {
                     ForEach(vm.tones, id: \.id) { tone in
                         toneCard(tone)
                     }
-                    Text("离开本页或切到其他应用会自动停止。音频仅作舒缓辅助，不能替代药物或医疗建议。")
+                    Text("离开本页或切到其他应用会自动停止。音频仅提供固定频率声学测试参考。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

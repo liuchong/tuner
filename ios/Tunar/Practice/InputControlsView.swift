@@ -16,15 +16,27 @@ enum InputPolicyChoices {
 /// 共享iOS/macOS控件；设置和工作区使用同一状态与偏好。
 struct InputControlsView:View {
     @ObservedObject var settings:SettingsStore = .shared
+    @ObservedObject private var entitlement = EntitlementStore.shared
     @ObservedObject private var hub=CaptureHub.shared
     @State private var ownsCalibration=false
     @State private var localError:String?
     @State private var advanced=false
     var onCalibrationStart:(()->Void)?
     var body:some View {
+        let policyUnlocked = entitlement.isFeatureUnlocked(.advancedInputPolicy)
+        let gateBinding = Binding<GateMode>(
+            get: { policyUnlocked ? settings.gateMode : .auto },
+            set: { next in
+                if next == .manual && !entitlement.requireOrPrompt(.advancedInputPolicy) { return }
+                settings.gateMode = next
+            }
+        )
         VStack(alignment:.leading,spacing:12){
             Text("输入与响应").font(.headline)
-            Picker("环境适应",selection:$settings.gateMode){Text("按环境自动设置").tag(GateMode.auto);Text("手动门限").tag(GateMode.manual)}
+            Picker("环境适应",selection:gateBinding){
+                Text("按环境自动设置").tag(GateMode.auto)
+                Text(policyUnlocked ? "手动门限" : "手动门限 · PRO").tag(GateMode.manual)
+            }
             if settings.gateMode == .auto {Picker("环境档位",selection:$settings.inputProfile){ForEach(InputPolicyChoices.profiles,id:\.self){Text(InputPolicyChoices.profileLabel($0)).tag($0)}}}
             Picker("响应速度",selection:$settings.responseMode){ForEach(InputPolicyChoices.responses,id:\.self){Text(InputPolicyChoices.responseLabel($0)).tag($0)}}
             Picker("停吹后保留",selection:$settings.holdMode){ForEach(InputPolicyChoices.holds,id:\.self){Text(InputPolicyChoices.holdLabel($0)).tag($0)}}
@@ -40,16 +52,38 @@ struct InputControlsView:View {
                 Button("确认是环境声，采用测量"){hub.confirmCalibration()}
                 Button("重新测量"){requestCalibration()}
             } else {
-                Button("测一下环境噪声"){requestCalibration()}.disabled(hub.calibrationRequested || hub.inputStatus.calibration.state == .measuring)
+                Button(policyUnlocked ? "测一下环境噪声" : "测一下环境噪声 · PRO") {
+                    if entitlement.requireOrPrompt(.advancedInputPolicy) { requestCalibration() }
+                }.disabled(hub.calibrationRequested || hub.inputStatus.calibration.state == .measuring)
             }
             if hub.calibrationRequested || hub.inputStatus.calibration.state == .measuring || hub.inputStatus.calibration.state == .needsQuietConfirmation {Button("取消测量"){hub.cancelCalibration()}}
             if let localError{Text(localError).font(.caption).foregroundStyle(.red)}
-            DisclosureGroup("高级门限",isExpanded:$advanced){
+            DisclosureGroup(policyUnlocked ? "高级门限" : "高级门限 · PRO",isExpanded:$advanced){
                 VStack(alignment:.leading){
                     Text("手动开启 \(settings.noiseGateDbfs,specifier:"%.0f") dBFS")
-                    Slider(value:$settings.noiseGateDbfs,in: -80 ... -12).accessibilityLabel("手动开启门限")
+                    Slider(
+                        value: Binding(
+                            get: { settings.noiseGateDbfs },
+                            set: { v in
+                                if entitlement.requireOrPrompt(.advancedInputPolicy) {
+                                    settings.noiseGateDbfs = v
+                                }
+                            }
+                        ),
+                        in: -80 ... -12
+                    ).accessibilityLabel("手动开启门限")
                     Text("门限差 \(settings.gateHysteresisDb,specifier:"%.0f") dB")
-                    Slider(value:$settings.gateHysteresisDb,in:3 ... 12).accessibilityLabel("门限差")
+                    Slider(
+                        value: Binding(
+                            get: { settings.gateHysteresisDb },
+                            set: { v in
+                                if entitlement.requireOrPrompt(.advancedInputPolicy) {
+                                    settings.gateHysteresisDb = v
+                                }
+                            }
+                        ),
+                        in:3 ... 12
+                    ).accessibilityLabel("门限差")
                     Text("修改开启值会切到手动；这些数值不是声压级。").font(.caption)
                     Button("恢复输入默认设置"){settings.restoreInputDefaults()}
                 }

@@ -47,6 +47,9 @@ final class SettingsStore: ObservableObject {
     @Published var temperament: Int {
         didSet { save("temperament", temperament); applyToEngine() }
     }
+    @Published var language: AppLanguage {
+        didSet { save("appLanguage", language.rawValue) }
+    }
 
     @Published var gateMode: GateMode { didSet { save("input.gateMode", InputPolicyChoices.gates.firstIndex(of:gateMode) ?? 0);applyToEngine() } }
     @Published var inputProfile: InputProfile { didSet { save("input.profile",InputPolicyChoices.profiles.firstIndex(of:inputProfile) ?? 1);applyToEngine() } }
@@ -89,6 +92,7 @@ final class SettingsStore: ObservableObject {
         hapticsEnabled = d.object(forKey: "hapticsEnabled") as? Bool ?? true
         proMode = d.object(forKey: "proMode") as? Bool ?? false
         temperament = d.object(forKey: "temperament") as? Int ?? 12
+        language = AppLanguage(rawValue: d.string(forKey: "appLanguage") ?? "") ?? .system
         TunarHaptics.shared.enabled = hapticsEnabled
     }
 

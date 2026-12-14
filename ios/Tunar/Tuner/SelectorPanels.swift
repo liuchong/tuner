@@ -5,6 +5,8 @@ import SwiftUI
 struct KeySelectorPanel: View {
     @Environment(\.lumen) private var palette
     var currentKey: KeyMode
+    var chineseModesUnlocked: Bool = true
+    var onRequireChinesePro: () -> Void = {}
     var onSelect: (KeyMode) -> Void
 
     private let modeOrder: [ModeKind] = [.major, .minor, .gong, .shang, .jue, .zhi, .yu]
@@ -43,10 +45,16 @@ struct KeySelectorPanel: View {
                 HStack(spacing: Lumen.Spacing.sm) {
                     ForEach(modeOrder, id: \.self) { mode in
                         let selected = mode == currentKey.mode
+                        let isChineseMode = mode != .major && mode != .minor
+                        let locked = isChineseMode && !chineseModesUnlocked
                         Button {
-                            onSelect(KeyMode(tonicPc: currentKey.tonicPc, mode: mode))
+                            if locked {
+                                onRequireChinesePro()
+                            } else {
+                                onSelect(KeyMode(tonicPc: currentKey.tonicPc, mode: mode))
+                            }
                         } label: {
-                            Text(mode.label)
+                            Text(locked ? "\(mode.label) · PRO" : mode.label)
                                 .font(Lumen.label)
                                 .foregroundStyle(selected ? palette.bgCanvas : palette.inkPrimary)
                                 .padding(.horizontal, 12)

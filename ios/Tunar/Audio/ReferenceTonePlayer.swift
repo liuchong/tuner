@@ -1,25 +1,50 @@
 import AVFoundation
 import Foundation
 
-/// 固定音高播放器；频率由 Rust core 提供，原生层用连续 Double 相位合成无接缝正弦波。
+/// 固定音高播放器；频率由 Rust core 提供，原生层用连续 Double 相位合成无接缝声波。
 @MainActor
 protocol ReferenceTonePlaying: AnyObject {
     func play(frequencyHz: Double)
+    func setHarmonicProfile(_ gains: [Float])
     func stop()
 }
 
-/// 渲染线程与主线程共享的振荡器状态（锁持有极短，仅读写标量）。
+extension ReferenceTonePlaying {
+    func setHarmonicProfile(_ gains: [Float]) {}
+}
+
+/// 渲染线程与主线程共享的振荡器状态（锁持有极短，仅读写标量，回调零分配）。
 private final class OscillatorState: @unchecked Sendable {
     private let lock = NSLock()
     private var phase: Double = 0
     private var frequencyHz: Double = 440
     private var currentGain: Double = 0
     private var targetGain: Double = 0
+    private var g0: Double = 0.65
+    private var g1: Double = 0
+    private var g2: Double = 0
+    private var g3: Double = 0
 
     func setTarget(frequencyHz: Double?, gain: Double) {
         lock.lock()
         if let frequencyHz { self.frequencyHz = frequencyHz }
         targetGain = gain
+        lock.unlock()
+    }
+
+    func setHarmonicGains(_ gains: [Float]) {
+        lock.lock()
+        if gains.isEmpty {
+            g0 = 0.65
+            g1 = 0
+            g2 = 0
+            g3 = 0
+        } else {
+            g0 = gains.indices.contains(0) && gains[0].isFinite ? Double(gains[0]) : 0
+            g1 = gains.indices.contains(1) && gains[1].isFinite ? Double(gains[1]) : 0
+            g2 = gains.indices.contains(2) && gains[2].isFinite ? Double(gains[2]) : 0
+            g3 = gains.indices.contains(3) && gains[3].isFinite ? Double(gains[3]) : 0
+        }
         lock.unlock()
     }
 
@@ -37,6 +62,10 @@ private final class OscillatorState: @unchecked Sendable {
         let freq = frequencyHz
         var g = currentGain
         let target = targetGain
+        let h0 = g0
+        let h1 = g1
+        let h2 = g2
+        let h3 = g3
         lock.unlock()
 
         let phaseStep = 2.0 * Double.pi * freq / sampleRate
@@ -48,7 +77,11 @@ private final class OscillatorState: @unchecked Sendable {
             } else if g > target {
                 g = max(target, g - rampStep)
             }
-            buffer[i] = Float(sin(ph) * g)
+            var sample = sin(ph) * h0
+            if h1 > 0 { sample += sin(ph * 2.0) * h1 }
+            if h2 > 0 { sample += sin(ph * 3.0) * h2 }
+            if h3 > 0 { sample += sin(ph * 4.0) * h3 }
+            buffer[i] = Float(sample * g)
             ph += phaseStep
             if ph >= 2.0 * Double.pi { ph -= 2.0 * Double.pi }
         }
@@ -67,9 +100,12 @@ final class ReferenceTonePlayer: ReferenceTonePlaying {
     private let audioEngine = AVAudioEngine()
     private let osc = OscillatorState()
     private let sampleRate = 48_000.0
-    private let gain = 0.65
     private var changeToken = 0
     private var sourceNode: AVAudioSourceNode?
+
+    func setHarmonicProfile(_ gains: [Float]) {
+        osc.setHarmonicGains(gains)
+    }
 
     init() {
         let state = osc
@@ -116,7 +152,7 @@ final class ReferenceTonePlayer: ReferenceTonePlaying {
                 osc.reset()
                 try audioEngine.start()
             }
-            osc.setTarget(frequencyHz: frequencyHz, gain: gain)
+            osc.setTarget(frequencyHz: frequencyHz, gain: 1.0)
             ReferenceToneActivity.shared.set(self, active: true)
             _ = token
         } catch {

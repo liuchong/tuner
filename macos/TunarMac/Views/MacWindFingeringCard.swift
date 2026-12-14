@@ -3,6 +3,7 @@ import SwiftUI
 /// macOS 管乐主指法表；完整十二音表使用独立大尺寸 sheet。表格本身与 iOS 共用。
 struct MacWindFingeringCard: View {
     @ObservedObject var vm: InstrumentViewModel
+    @ObservedObject private var entitlement = EntitlementStore.shared
     @State private var showingDetail = false
 
     var body: some View {
@@ -14,7 +15,11 @@ struct MacWindFingeringCard: View {
                 title: vm.keyDisplay,
                 metrics: .desktop,
                 ink: MacTheme.figureInk,
-                onOpenDetail: vm.supportsChromatic ? { showingDetail = true } : nil
+                onOpenDetail: vm.supportsChromatic ? {
+                    if entitlement.requireOrPrompt(.windFullLibrary) {
+                        showingDetail = true
+                    }
+                } : nil
             )
             .frame(height: 430)
         }

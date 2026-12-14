@@ -2,16 +2,44 @@ import SwiftUI
 
 struct DesktopMetronomeView: View {
     @StateObject private var vm = MetronomeViewModel()
+    @ObservedObject private var entitlement = EntitlementStore.shared
+    @State private var showingPresets = false
 
     var body: some View {
+        let presetsUnlocked = entitlement.isFeatureUnlocked(.metronomePresets)
         MacPageBackground {
             GeometryReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
-                        Text("节拍器")
-                            .font(.largeTitle.bold())
-                        Text("节奏和采样位置由共享 Rust 核心调度")
-                            .foregroundStyle(.secondary)
+                        HStack(alignment: .firstTextBaseline) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("节拍器")
+                                    .font(.largeTitle.bold())
+                                Text("节奏和采样位置由共享 Rust 核心调度")
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button(presetsUnlocked ? "管理预设" : "管理预设 · PRO") {
+                                if entitlement.requireOrPrompt(.metronomePresets) {
+                                    showingPresets = true
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(vm.presets, id: \.id) { preset in
+                                    let selected = vm.activePresetId == preset.id
+                                    Button("\(preset.name) · \(Int(preset.bpm))") {
+                                        if entitlement.requireOrPrompt(.metronomePresets) {
+                                            vm.applyPreset(preset)
+                                        }
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .tint(selected ? MacTheme.accent : nil)
+                                }
+                            }
+                        }
                         if DesktopLayout.columns(for: proxy.size.width) == 2 {
                             HStack(alignment: .top, spacing: 16) {
                                 tempoCard
@@ -27,6 +55,10 @@ struct DesktopMetronomeView: View {
             }
         }
         .onDisappear { vm.pause() }
+        .sheet(isPresented: $showingPresets) {
+            MacMetronomePresetSheet(vm: vm)
+                .frame(minWidth: 480, minHeight: 460)
+        }
     }
 
     private var tempoCard: some View {
@@ -116,18 +148,43 @@ struct DesktopMetronomeView: View {
     }
 
     private var soundCard: some View {
-        MacCard {
+        let soundsUnlocked = entitlement.isFeatureUnlocked(.metronomeFullSounds)
+        return MacCard {
             VStack(alignment: .leading, spacing: 16) {
                 Text("音色")
                     .font(.title2.bold())
-                Picker("强拍", selection: $vm.accentSound) {
-                    ForEach(TickSoundKind.allCases, id: \.self) {
-                        Text($0.label).tag($0)
+                Picker(
+                    "强拍",
+                    selection: Binding(
+                        get: { vm.accentSound },
+                        set: { next in
+                            let locked = entitlement.isMetronomeSoundPro(soundId: next.rawValue)
+                            if !locked || entitlement.requireOrPrompt(.metronomeFullSounds) {
+                                vm.accentSound = next
+                            }
+                        }
+                    )
+                ) {
+                    ForEach(TickSoundKind.allCases, id: \.self) { kind in
+                        let locked = !soundsUnlocked && entitlement.isMetronomeSoundPro(soundId: kind.rawValue)
+                        Text(locked ? "\(kind.label) · PRO" : kind.label).tag(kind)
                     }
                 }
-                Picker("普通拍", selection: $vm.normalSound) {
-                    ForEach(TickSoundKind.allCases, id: \.self) {
-                        Text($0.label).tag($0)
+                Picker(
+                    "普通拍",
+                    selection: Binding(
+                        get: { vm.normalSound },
+                        set: { next in
+                            let locked = entitlement.isMetronomeSoundPro(soundId: next.rawValue)
+                            if !locked || entitlement.requireOrPrompt(.metronomeFullSounds) {
+                                vm.normalSound = next
+                            }
+                        }
+                    )
+                ) {
+                    ForEach(TickSoundKind.allCases, id: \.self) { kind in
+                        let locked = !soundsUnlocked && entitlement.isMetronomeSoundPro(soundId: kind.rawValue)
+                        Text(locked ? "\(kind.label) · PRO" : kind.label).tag(kind)
                     }
                 }
                 Divider()
@@ -140,6 +197,82 @@ struct DesktopMetronomeView: View {
             }
         }
         .frame(maxWidth: .infinity)
+    }
+}
+
+private struct MacMetronomePresetSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var vm: MetronomeViewModel
+    @State private var newName = ""
+    @State private var editingId: String?
+    @State private var renameText = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Text("节拍预设管理")
+                    .font(.title2.bold())
+                Spacer()
+                Button("完成") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+            }
+            HStack {
+                TextField("输入预设名称", text: $newName)
+                    .textFieldStyle(.roundedBorder)
+                Button("保存当前") {
+                    if vm.saveCurrentAsPreset(name: newName) {
+                        newName = ""
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            if let err = vm.presetError {
+                Text(err)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
+            List {
+                ForEach(vm.presets, id: \.id) { preset in
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(preset.name)
+                                    .font(.headline)
+                                Text("\(Int(preset.bpm)) BPM · \(preset.beatsPerBar)/\(preset.beatUnit)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button("应用") {
+                                vm.applyPreset(preset)
+                                dismiss()
+                            }
+                            Button("重命名") {
+                                editingId = preset.id
+                                renameText = preset.name
+                            }
+                            Button("删除", role: .destructive) {
+                                vm.deletePreset(id: preset.id)
+                            }
+                        }
+                        if editingId == preset.id {
+                            HStack {
+                                TextField("新名称", text: $renameText)
+                                    .textFieldStyle(.roundedBorder)
+                                Button("确定") {
+                                    if vm.renamePreset(id: preset.id, newName: renameText) {
+                                        editingId = nil
+                                    }
+                                }
+                                Button("取消") { editingId = nil }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .padding(20)
     }
 }
 

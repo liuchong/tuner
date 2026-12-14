@@ -18,6 +18,7 @@ struct PracticeMeasurementDocument: FileDocument {
 struct PracticeWorkspaceView: View {
     @ObservedObject var model: PracticeWorkspaceModel
     @ObservedObject private var hub = CaptureHub.shared
+    @ObservedObject private var entitlement = EntitlementStore.shared
     @Environment(\.scenePhase) private var scenePhase
     #if os(macOS)
     @ObservedObject private var settings = SettingsStore.shared
@@ -199,10 +200,18 @@ struct PracticeWorkspaceView: View {
             }
             Menu {
                 Button("实时专业分析工具") { showRealtimeAnalysis = true }
-                Button("打开测量 JSON") { showingImport = true }
-                Button("保存完整测量 JSON") { export(csv: false) }
-                Button("导出全部 CSV") { export(csv: true) }
-                Button("导出选区 CSV") { export(csv: true, selection: true) }.disabled(model.trace.count < 2)
+                Button("打开测量 JSON") {
+                    if entitlement.requireOrPrompt(.practiceWorkspace) { showingImport = true }
+                }
+                Button("保存完整测量 JSON") {
+                    if entitlement.requireOrPrompt(.practiceWorkspace) { export(csv: false) }
+                }
+                Button("导出全部 CSV") {
+                    if entitlement.requireOrPrompt(.practiceWorkspace) { export(csv: true) }
+                }
+                Button("导出选区 CSV") {
+                    if entitlement.requireOrPrompt(.practiceWorkspace) { export(csv: true, selection: true) }
+                }.disabled(model.trace.count < 2)
                 Divider()
                 Button("清空测量", role: .destructive) { showClear = true }
             } label: { Label("文件", systemImage: "doc") }
@@ -287,7 +296,14 @@ struct PracticeWorkspaceView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Picker("主图", selection: $showWave) { Text("频谱").tag(false); Text("波形包络").tag(true) }.pickerStyle(.segmented)
-                Toggle("全频", isOn: $model.wide).disabled(showWave)
+                let spectrumPro = entitlement.isFeatureUnlocked(.professionalSpectrum)
+                Toggle(spectrumPro ? "全频" : "全频 · PRO", isOn: Binding(
+                    get: { spectrumPro && model.wide },
+                    set: { enabled in
+                        if enabled && !entitlement.requireOrPrompt(.professionalSpectrum) { return }
+                        model.wide = enabled
+                    }
+                )).disabled(showWave)
             }
             if let point = model.point {
                 if showWave {
@@ -328,7 +344,7 @@ struct PracticeWorkspaceView: View {
             Text("目标与条件").font(.title2)
             Button("选择参考音目标") { showInspector = false; showTarget = true }
             Button("取消锁定，自动识别") { model.unlock() }
-            Picker("准音容差", selection: Binding(get: { model.config.toleranceCents }, set: model.tolerance)) {
+            Picker("准音容差", selection: Binding(get: { model.config.toleranceCents }, set: { model.tolerance($0) })) {
                 ForEach([2.0, 5.0, 10.0, 20.0], id: \.self) { Text("±\(Int($0)) cents").tag($0) }
             }
             if let variant = CorePresets.windVariants(instrumentId: model.displayConfig.instrumentId).first(where: { $0.id == model.displayConfig.variantId }),
@@ -411,7 +427,12 @@ struct PracticeWorkspaceView: View {
     private var recordingButtons: some View {
         HStack {
             Button(model.status.state == .recording ? "暂停记录" : model.status.state == .complete ? "记录已完成" : "记录测量") {
-                if model.status.state == .recording { model.pause() } else { model.requestCapture(); model.start() }
+                if model.status.state == .recording {
+                    model.pause()
+                } else if entitlement.requireOrPrompt(.practiceWorkspace) {
+                    model.requestCapture()
+                    model.start()
+                }
             }.buttonStyle(.borderedProminent).disabled(model.status.state == .complete || (!hub.running && model.status.state != .recording)).accessibilityIdentifier("practice.record")
             Button("完成") { model.finish() }.disabled(model.status.count == 0)
             Button("回到实时") { model.returnToLive() }.disabled(model.status.reviewId == nil)
@@ -460,7 +481,12 @@ struct PracticeWorkspaceView: View {
             VStack(alignment: .leading) {
                 HStack {
                     TextField("快照名称", text: $snapshotName).textFieldStyle(.roundedBorder)
-                    Button("保存当前帧") { model.saveSnapshot(name: snapshotName); snapshotName = "" }
+                    Button("保存当前帧") {
+                        if entitlement.requireOrPrompt(.professionalSpectrum) {
+                            model.saveSnapshot(name: snapshotName)
+                            snapshotName = ""
+                        }
+                    }
                         .disabled(snapshotName.trimmingCharacters(in: .whitespaces).isEmpty || model.snapshots.count >= 8)
                 }
                 ForEach(model.snapshots, id: \.id) { snapshot in

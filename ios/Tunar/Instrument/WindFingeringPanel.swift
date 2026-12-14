@@ -3,18 +3,25 @@ import SwiftUI
 /// 管乐型号控件：调性 / 尺寸下拉 + 孔制分段（仅洞箫有两种孔制）。
 struct WindVariantControls: View {
     @ObservedObject var vm: InstrumentViewModel
+    @ObservedObject private var entitlement = EntitlementStore.shared
 
     var body: some View {
+        let unlocked = entitlement.isFeatureUnlocked(.windFullLibrary)
         HStack(spacing: Lumen.Spacing.sm) {
             Menu {
                 ForEach(vm.keyNames, id: \.self) { name in
+                    let targetId = vm.windVariantId(keyName: name, holeSystem: vm.holeSystem) ?? ""
+                    let locked = !unlocked && !targetId.isEmpty && entitlement.isWindVariantPro(instrumentId: vm.instrumentId, variantId: targetId)
                     Button {
-                        vm.selectKey(name)
+                        if !locked || entitlement.requireOrPrompt(.windFullLibrary) {
+                            vm.selectKey(name)
+                        }
                     } label: {
+                        let title = locked ? "\(name) · PRO" : name
                         if name == vm.keyName {
-                            Label(name, systemImage: "checkmark")
+                            Label(title, systemImage: "checkmark")
                         } else {
-                            Text(name)
+                            Text(title)
                         }
                     }
                 }
@@ -27,8 +34,18 @@ struct WindVariantControls: View {
                 LumenSegmented(
                     options: vm.holeSystems,
                     selected: vm.holeSystem,
-                    title: { $0 },
-                    onSelect: vm.selectHoleSystem
+                    title: { sys in
+                        let targetId = vm.windVariantId(keyName: vm.keyName, holeSystem: sys) ?? ""
+                        let locked = !unlocked && !targetId.isEmpty && entitlement.isWindVariantPro(instrumentId: vm.instrumentId, variantId: targetId)
+                        return locked ? "\(sys) · PRO" : sys
+                    },
+                    onSelect: { sys in
+                        let targetId = vm.windVariantId(keyName: vm.keyName, holeSystem: sys) ?? ""
+                        let locked = !targetId.isEmpty && entitlement.isWindVariantPro(instrumentId: vm.instrumentId, variantId: targetId)
+                        if !locked || entitlement.requireOrPrompt(.windFullLibrary) {
+                            vm.selectHoleSystem(sys)
+                        }
+                    }
                 )
                 .accessibilityLabel("\(vm.windFigure.displayName)孔制")
             }
@@ -40,6 +57,7 @@ struct WindVariantControls: View {
 struct WindFingeringPanel: View {
     @Environment(\.lumen) private var palette
     @ObservedObject var vm: InstrumentViewModel
+    @ObservedObject private var entitlement = EntitlementStore.shared
     @State private var showingDetail = false
 
     var body: some View {
@@ -50,7 +68,11 @@ struct WindFingeringPanel: View {
             title: vm.keyDisplay,
             metrics: .phone,
             ink: palette.figureInk,
-            onOpenDetail: vm.supportsChromatic ? { showingDetail = true } : nil
+            onOpenDetail: vm.supportsChromatic ? {
+                if entitlement.requireOrPrompt(.windFullLibrary) {
+                    showingDetail = true
+                }
+            } : nil
         )
         .padding(.horizontal, Lumen.Spacing.sm)
         .padding(.bottom, Lumen.Spacing.sm)

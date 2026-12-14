@@ -13,13 +13,21 @@ struct TunarApp: App {
 
 private struct ThemedRootContainer: View {
     @ObservedObject var settings: SettingsStore
+    @ObservedObject private var entitlement = EntitlementStore.shared
     @Environment(\.colorScheme) private var systemScheme
 
     var body: some View {
         let isDark = settings.effectiveDarkScheme(system: systemScheme)
-        RootTabView()
-            .tunarTheme(darkScheme: isDark)
-            .onAppear { settings.applyToEngine() }
+        let isEnglish = settings.language.resolvesToEnglish()
+        VStack(spacing: 0) {
+            RootTabView()
+            AdBannerSlot(store: entitlement, isEnglish: isEnglish)
+        }
+        .tunarTheme(darkScheme: isDark)
+        .onAppear { settings.applyToEngine() }
+        .sheet(isPresented: $entitlement.isSheetVisible) {
+            ProUpgradeSheet(store: entitlement, isEnglish: isEnglish)
+        }
     }
 }
 

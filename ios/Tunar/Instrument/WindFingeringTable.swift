@@ -419,6 +419,7 @@ struct WindFingeringTable: View {
     }
 
     private func commitTongyinSteps(_ steps: Int) {
+        guard EntitlementStore.shared.requireOrPrompt(.windFullLibrary) else { return }
         switch scope {
         case .scale: vm.stepTongyin(steps)
         case .chromatic: vm.stepDetailTongyin(steps)

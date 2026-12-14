@@ -1,6 +1,26 @@
 import Combine
 import Foundation
 
+protocol MetronomePresetCoreProviding {
+    func defaultPresets() -> [MetronomePreset]
+    func validatePreset(_ preset: MetronomePreset) throws -> MetronomePreset
+    func encodePresetsJson(_ presets: [MetronomePreset]) throws -> String
+    func decodePresetsJson(_ json: String) throws -> [MetronomePreset]
+}
+
+struct RustMetronomePresetCoreProvider: MetronomePresetCoreProviding {
+    func defaultPresets() -> [MetronomePreset] { CorePresets.defaultMetronomePresets() }
+    func validatePreset(_ preset: MetronomePreset) throws -> MetronomePreset {
+        try CorePresets.validateMetronomePreset(preset)
+    }
+    func encodePresetsJson(_ presets: [MetronomePreset]) throws -> String {
+        try CorePresets.encodeMetronomePresetsJson(presets)
+    }
+    func decodePresetsJson(_ json: String) throws -> [MetronomePreset] {
+        try CorePresets.decodeMetronomePresetsJson(json)
+    }
+}
+
 extension TickAccent {
     var persistName: String {
         switch self {
@@ -24,6 +44,7 @@ extension TickAccent {
 final class MetronomeViewModel: ObservableObject {
     static let bpmMin = 30.0
     static let bpmMax = 250.0
+    private static let presetsStorageKey = "metronome_presets_json"
     private var isRestoring = false
 
     @Published var bpm: Double = 120.0 {
@@ -63,12 +84,16 @@ final class MetronomeViewModel: ObservableObject {
     @Published private(set) var playing = false
     @Published private(set) var currentBeat = -1
     @Published private(set) var flashSeq: Int = 0
+    @Published private(set) var presets: [MetronomePreset] = []
+    @Published private(set) var activePresetId: String?
+    @Published var presetError: String?
 
     private let factory: MetronomeEngineFactory
     private let player: MetronomePlayer
     private let sounds: [TickSoundKind: [Float]]
     private let clock: () -> UInt64
     private let defaults: UserDefaults
+    private let presetCore: MetronomePresetCoreProviding
     private var engine: MetronomeEngine?
     private var playEpoch: UInt64 = 0
     private var cancellables = Set<AnyCancellable>()
@@ -80,16 +105,19 @@ final class MetronomeViewModel: ObservableObject {
         clock: @escaping () -> UInt64 = {
             UInt64(ProcessInfo.processInfo.systemUptime * 1000)
         },
-        defaults: UserDefaults = .standard
+        defaults: UserDefaults = .standard,
+        presetCore: MetronomePresetCoreProviding = RustMetronomePresetCoreProvider()
     ) {
         self.factory = factory
         self.player = player
         self.sounds = sounds
         self.clock = clock
         self.defaults = defaults
+        self.presetCore = presetCore
         isRestoring = true
         restore()
         isRestoring = false
+        loadPresets()
         engine = factory.create(config: currentConfig())
         applySounds()
 
@@ -122,6 +150,112 @@ final class MetronomeViewModel: ObservableObject {
         (1, 4), (2, 4), (3, 4), (4, 4), (5, 4), (6, 4),
         (3, 8), (6, 8), (9, 8), (12, 8),
     ]
+
+    private func loadPresets() {
+        if let raw = defaults.string(forKey: Self.presetsStorageKey),
+           !raw.isEmpty,
+           let decoded = try? presetCore.decodePresetsJson(raw) {
+            presets = decoded
+        } else {
+            presets = presetCore.defaultPresets()
+        }
+    }
+
+    func applyPreset(_ preset: MetronomePreset) {
+        let clampedBpm = preset.bpm.clamped(to: Self.bpmMin...Self.bpmMax)
+        let beats = Int(preset.beatsPerBar)
+        let unit = Int(preset.beatUnit)
+        let resolvedAccents = preset.accents.count == beats ? preset.accents : Self.defaultAccents(beats)
+        let resolvedAccentSound = soundFromId(preset.accentSoundId, fallback: .bell)
+        let resolvedNormalSound = soundFromId(preset.normalSoundId, fallback: .click)
+
+        isRestoring = true
+        bpm = clampedBpm
+        beatsPerBar = beats
+        beatUnit = unit
+        accents = resolvedAccents
+        accentSound = resolvedAccentSound
+        normalSound = resolvedNormalSound
+        isRestoring = false
+
+        activePresetId = preset.id
+        presetError = nil
+        apply {
+            $0.setBpm(bpm: clampedBpm)
+            $0.setTimeSignature(beats: UInt8(beats), unit: UInt8(unit))
+            $0.setAccents(accents: resolvedAccents)
+        }
+        applySounds()
+        save()
+    }
+
+    @discardableResult
+    func saveCurrentAsPreset(name: String, id: String = UUID().uuidString) -> Bool {
+        do {
+            let candidate = try presetCore.validatePreset(
+                MetronomePreset(
+                    id: id,
+                    name: name,
+                    bpm: bpm,
+                    beatsPerBar: UInt8(beatsPerBar),
+                    beatUnit: UInt8(beatUnit),
+                    accents: accents,
+                    accentSoundId: accentSound.rawValue,
+                    normalSoundId: normalSound.rawValue
+                )
+            )
+            let updated = presets + [candidate]
+            let json = try presetCore.encodePresetsJson(updated)
+            defaults.set(json, forKey: Self.presetsStorageKey)
+            presets = updated
+            activePresetId = candidate.id
+            presetError = nil
+            return true
+        } catch {
+            presetError = error.localizedDescription
+            return false
+        }
+    }
+
+    @discardableResult
+    func renamePreset(id: String, newName: String) -> Bool {
+        guard let index = presets.firstIndex(where: { $0.id == id }) else { return false }
+        var item = presets[index]
+        item.name = newName
+        do {
+            let validated = try presetCore.validatePreset(item)
+            var updated = presets
+            updated[index] = validated
+            let json = try presetCore.encodePresetsJson(updated)
+            defaults.set(json, forKey: Self.presetsStorageKey)
+            presets = updated
+            presetError = nil
+            return true
+        } catch {
+            presetError = error.localizedDescription
+            return false
+        }
+    }
+
+    func deletePreset(id: String) {
+        let updated = presets.filter { $0.id != id }
+        if let json = try? presetCore.encodePresetsJson(updated) {
+            defaults.set(json, forKey: Self.presetsStorageKey)
+            presets = updated
+            if activePresetId == id { activePresetId = nil }
+            presetError = nil
+        }
+    }
+
+    private func soundFromId(_ raw: String, fallback: TickSoundKind) -> TickSoundKind {
+        let normalized = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+            .replacingOccurrences(of: "_", with: "")
+            .replacingOccurrences(of: "-", with: "")
+        return TickSoundKind.allCases.first {
+            $0.rawValue.lowercased().replacingOccurrences(of: "_", with: "") == normalized
+        } ?? fallback
+    }
 
     private func currentConfig() -> MetronomeConfig {
         MetronomeConfig(

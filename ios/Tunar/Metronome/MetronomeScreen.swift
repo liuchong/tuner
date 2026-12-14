@@ -4,12 +4,48 @@ import SwiftUI
 struct MetronomeView: View {
     @Environment(\.lumen) private var palette
     @StateObject private var vm = MetronomeViewModel()
+    @ObservedObject private var entitlement = EntitlementStore.shared
+    @State private var showingPresets = false
 
     var body: some View {
+        let presetsUnlocked = entitlement.isFeatureUnlocked(.metronomePresets)
         AuroraBackground(tuneCents: nil) {
             VStack(spacing: Lumen.Spacing.md) {
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: Lumen.Spacing.md) {
+                        HStack {
+                            Text(presetsUnlocked ? "节拍预设" : "节拍预设 · PRO")
+                                .font(Lumen.caption.weight(.semibold))
+                                .foregroundStyle(palette.inkSecondary)
+                            Spacer()
+                            Button("保存 / 管理") {
+                                if entitlement.requireOrPrompt(.metronomePresets) {
+                                    showingPresets = true
+                                }
+                            }
+                            .font(Lumen.caption.weight(.semibold))
+                            .foregroundStyle(palette.accent)
+                        }
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 6) {
+                                ForEach(vm.presets, id: \.id) { preset in
+                                    let selected = vm.activePresetId == preset.id
+                                    Button {
+                                        if entitlement.requireOrPrompt(.metronomePresets) {
+                                            vm.applyPreset(preset)
+                                        }
+                                    } label: {
+                                        Text("\(preset.name) · \(Int(preset.bpm))")
+                                            .font(Lumen.caption)
+                                            .foregroundStyle(selected ? palette.bgCanvas : palette.inkPrimary)
+                                            .padding(.horizontal, 12)
+                                            .padding(.vertical, 7)
+                                            .background(selected ? palette.accent : palette.bgSurface, in: Capsule())
+                                    }
+                                }
+                            }
+                        }
+
                         // BPM 环 + 垂直拨轮
                         BpmRing(bpm: vm.bpm) { delta in
                             vm.adjustBpm(delta.rounded())
@@ -115,6 +151,88 @@ struct MetronomeView: View {
                 }
             }
             .padding(Lumen.Spacing.page)
+            .sheet(isPresented: $showingPresets) {
+                MetronomePresetSheet(vm: vm)
+            }
+        }
+    }
+}
+
+struct MetronomePresetSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.lumen) private var palette
+    @ObservedObject var vm: MetronomeViewModel
+    @State private var newName = ""
+    @State private var editingId: String?
+    @State private var renameText = ""
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("保存当前拍号与 BPM 为新预设") {
+                    HStack {
+                        TextField("输入预设名称", text: $newName)
+                        Button("保存") {
+                            if vm.saveCurrentAsPreset(name: newName) {
+                                newName = ""
+                            }
+                        }
+                        .disabled(newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                    if let err = vm.presetError {
+                        Text(err)
+                            .font(Lumen.caption)
+                            .foregroundStyle(.red)
+                    }
+                }
+                Section("全部预设（\(vm.presets.count)/32）") {
+                    ForEach(vm.presets, id: \.id) { preset in
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(preset.name)
+                                        .font(Lumen.label.weight(.semibold))
+                                    Text("\(Int(preset.bpm)) BPM · \(preset.beatsPerBar)/\(preset.beatUnit)")
+                                        .font(Lumen.caption)
+                                        .foregroundStyle(palette.inkSecondary)
+                                }
+                                Spacer()
+                                Button("应用") {
+                                    vm.applyPreset(preset)
+                                    dismiss()
+                                }
+                                Button("重命名") {
+                                    editingId = preset.id
+                                    renameText = preset.name
+                                }
+                            }
+                            if editingId == preset.id {
+                                HStack {
+                                    TextField("新名称", text: $renameText)
+                                        .textFieldStyle(.roundedBorder)
+                                    Button("确定") {
+                                        if vm.renamePreset(id: preset.id, newName: renameText) {
+                                            editingId = nil
+                                        }
+                                    }
+                                    Button("取消") { editingId = nil }
+                                }
+                            }
+                        }
+                        .swipeActions {
+                            Button("删除", role: .destructive) {
+                                vm.deletePreset(id: preset.id)
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("节拍预设管理")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }
+                }
+            }
         }
     }
 }
@@ -177,17 +295,23 @@ struct SoundPicker: View {
     @Environment(\.lumen) private var palette
     var label: String
     @Binding var selection: TickSoundKind
+    @ObservedObject private var entitlement = EntitlementStore.shared
 
     var body: some View {
+        let unlocked = entitlement.isFeatureUnlocked(.metronomeFullSounds)
         Menu {
             ForEach(TickSoundKind.allCases, id: \.self) { kind in
+                let locked = !unlocked && entitlement.isMetronomeSoundPro(soundId: kind.rawValue)
                 Button {
-                    selection = kind
+                    if !locked || entitlement.requireOrPrompt(.metronomeFullSounds) {
+                        selection = kind
+                    }
                 } label: {
+                    let title = locked ? "\(kind.label) · PRO" : kind.label
                     if kind == selection {
-                        Label(kind.label, systemImage: "checkmark")
+                        Label(title, systemImage: "checkmark")
                     } else {
-                        Text(kind.label)
+                        Text(title)
                     }
                 }
             }

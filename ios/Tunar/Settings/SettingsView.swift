@@ -4,6 +4,7 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(\.lumen) private var palette
     @StateObject private var settings = SettingsStore.shared
+    @ObservedObject private var entitlement = EntitlementStore.shared
     private let toolsFootnote = CorePresets.toolTones()
         .map { "\($0.displayName)（\($0.summary)）" }
         .joined(separator: "、")
@@ -22,6 +23,20 @@ struct SettingsView: View {
                     .font(.system(size: 28, weight: .bold))
                     .foregroundStyle(palette.inkPrimary)
                     .padding(.top, Lumen.Spacing.sm)
+
+                let isEnglish = settings.language.resolvesToEnglish()
+                SectionView(title: "吐呐 Pro") {
+                    SettingRow(
+                        entitlement.tier == .free ? "基础免费版" : "吐呐 Pro",
+                        footnote: entitlement.statusSummary(isEnglish: isEnglish)
+                    ) {
+                        Button(entitlement.tier == .lifetimePro ? "查看权益" : "升级 / 解锁") {
+                            entitlement.showUpgradeSheet()
+                        }
+                        .font(Lumen.label.weight(.semibold))
+                        .foregroundStyle(palette.accent)
+                    }
+                }
 
                 SectionView(title: "小工具") {
                     NavigationLink {
@@ -55,11 +70,27 @@ struct SettingsView: View {
                     }
                 }
 
+                let solfegeBinding = Binding<SolfegeSystem>(
+                    get: { settings.solfegeSystem },
+                    set: { next in
+                        if next == .chinese && !entitlement.requireOrPrompt(.chineseSolfege) { return }
+                        settings.solfegeSystem = next
+                    }
+                )
+                let modeBinding = Binding<ModeKind>(
+                    get: { settings.keyMode },
+                    set: { next in
+                        let isChinese = next != .major && next != .minor
+                        if isChinese && !entitlement.requireOrPrompt(.chineseSolfege) { return }
+                        settings.keyMode = next
+                    }
+                )
+                let chineseUnlocked = entitlement.isFeatureUnlocked(.chineseSolfege)
                 SectionView(title: "唱名与调式") {
                     SettingRow("唱名体系") {
-                        Picker("唱名体系", selection: $settings.solfegeSystem) {
-                            ForEach([SolfegeSystem.fixedDo, .movableDo, .numbered, .chinese], id: \.self) {
-                                Text($0.label).tag($0)
+                        Picker("唱名体系", selection: solfegeBinding) {
+                            ForEach([SolfegeSystem.fixedDo, .movableDo, .numbered, .chinese], id: \.self) { s in
+                                Text(s == .chinese && !chineseUnlocked ? "\(s.label) · PRO" : s.label).tag(s)
                             }
                         }
                         .pickerStyle(.menu)
@@ -73,9 +104,10 @@ struct SettingsView: View {
                                     Text(Tonic.labels[pc]).tag(pc)
                                 }
                             }
-                            Picker("调式类别", selection: $settings.keyMode) {
-                                ForEach([ModeKind.major, .minor, .gong, .shang, .jue, .zhi, .yu], id: \.self) {
-                                    Text($0.label).tag($0)
+                            Picker("调式类别", selection: modeBinding) {
+                                ForEach([ModeKind.major, .minor, .gong, .shang, .jue, .zhi, .yu], id: \.self) { m in
+                                    let isChinese = m != .major && m != .minor
+                                    Text(isChinese && !chineseUnlocked ? "\(m.label) · PRO" : m.label).tag(m)
                                 }
                             }
                         }
@@ -87,12 +119,20 @@ struct SettingsView: View {
 
                 SectionView(title: "识别") { InputControlsView(settings:settings) }
 
+                let proUnlocked = entitlement.isFeatureUnlocked(.microtonalTemperament)
+                let proBinding = Binding<Bool>(
+                    get: { settings.proMode && proUnlocked },
+                    set: { enabled in
+                        if enabled && !entitlement.requireOrPrompt(.microtonalTemperament) { return }
+                        settings.proMode = enabled
+                    }
+                )
                 SectionView(title: "专业版") {
-                    Toggle(isOn: $settings.proMode) {
+                    Toggle(isOn: proBinding) {
                         SettingLabel("PRO 模式", footnote: "律制选择与频谱分析增强")
                     }
                     .tint(palette.accent)
-                    if settings.proMode {
+                    if settings.proMode && proUnlocked {
                         SettingDivider()
                         SettingRow("律制") {
                             Picker("平均律", selection: $settings.temperament) {
@@ -112,6 +152,16 @@ struct SettingsView: View {
                     }
                     .tint(palette.accent)
                     SettingDivider()
+                    SettingRow("界面语言") {
+                        Picker("界面语言", selection: $settings.language) {
+                            ForEach(AppLanguage.allCases, id: \.self) { lang in
+                                Text(lang.label(isEnglish: isEnglish)).tag(lang)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .tint(palette.accent)
+                    }
+                    SettingDivider()
                     SettingLabel("主题")
                     Picker("主题", selection: $settings.themeMode) {
                         ForEach(ThemeMode.allCases, id: \.self) { mode in
@@ -119,6 +169,13 @@ struct SettingsView: View {
                         }
                     }
                     .pickerStyle(.segmented)
+                }
+
+                SectionView(title: "隐私与声学说明") {
+                    SettingLabel(
+                        "纯端侧音频处理",
+                        footnote: "麦克风拾音、音高分析与练习记录仅保存在本地设备；所有声学参考音仅作校准和教学演示用途。"
+                    )
                 }
             }
             .padding(Lumen.Spacing.page)

@@ -15,7 +15,7 @@ struct ToolsView: View {
                         vm.toggle(tone)
                     }
                 }
-                Text("播放时保持亮屏；离开本页或切到后台会自动停止。音频仅作舒缓辅助，不能替代药物或医疗建议。")
+                Text("播放时保持亮屏；离开本页或切到后台会自动停止。音频仅提供固定频率声学测试参考。")
                     .font(Lumen.caption)
                     .foregroundStyle(palette.inkFaint)
                     .fixedSize(horizontal: false, vertical: true)

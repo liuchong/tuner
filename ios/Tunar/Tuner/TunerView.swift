@@ -9,6 +9,7 @@ struct TunerView: View {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var vm = TunerViewModel()
     @StateObject private var settings = SettingsStore.shared
+    @ObservedObject private var entitlement = EntitlementStore.shared
     @StateObject private var forkVm = TuningForkViewModel(initialConfig: defaultTunarConfig())
     var onOpenSpectrum: () -> Void = {}
 
@@ -24,6 +25,10 @@ struct TunerView: View {
     private var reading: TunerReading? {
         if case .active(let r) = vm.signal { return r }
         return nil
+    }
+
+    private var effectiveProMode: Bool {
+        settings.proMode && entitlement.isFeatureUnlocked(.microtonalTemperament)
     }
 
     private var inTune: Bool {
@@ -68,8 +73,12 @@ struct TunerView: View {
                             Spacer()
                             Button("练音") { showingPractice = true }.font(.callout)
                             Spacer()
-                            ProBadge(enabled: settings.proMode) {
-                                settings.proMode.toggle()
+                            ProBadge(enabled: effectiveProMode) {
+                                if effectiveProMode {
+                                    settings.proMode = false
+                                } else if entitlement.requireOrPrompt(.microtonalTemperament) {
+                                    settings.proMode = true
+                                }
                             }
                         }
                         .padding(.bottom, Lumen.Spacing.sm)
@@ -122,7 +131,7 @@ struct TunerView: View {
                                     openPanel = openPanel == .key ? nil : .key
                                 }
                             }
-                            if settings.proMode {
+                            if effectiveProMode {
                                 SelectorCapsule(
                                     text: "\(settings.temperament)-TET ▾",
                                     selected: openPanel == .temperament
@@ -152,7 +161,7 @@ struct TunerView: View {
                                                 ?? palette.inkSecondary)
                                 DataCapsule(reading.map { String(format: "清晰度 %.0f%%", $0.clarity * 100) } ?? "清晰度 —",
                                             palette.inkSecondary)
-                                if settings.proMode, let r = reading {
+                                if effectiveProMode, let r = reading {
                                     DataCapsule(String(format: "%d-TET %+d", r.temperament, Int(r.temperamentCents)),
                                                 palette.accent)
                                 }
@@ -216,7 +225,14 @@ struct TunerView: View {
                             Group {
                                 switch openPanel {
                                 case .key:
-                                    KeySelectorPanel(currentKey: settings.key) { key in
+                                    KeySelectorPanel(
+                                        currentKey: settings.key,
+                                        chineseModesUnlocked: entitlement.isFeatureUnlocked(.chineseSolfege),
+                                        onRequireChinesePro: {
+                                            openPanel = nil
+                                            _ = entitlement.requireOrPrompt(.chineseSolfege)
+                                        }
+                                    ) { key in
                                         settings.key = key
                                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
                                             openPanel = nil
@@ -383,8 +399,10 @@ struct TuningForkBadge: View {
 private struct TuningForkPanel: View {
     @Environment(\.lumen) private var palette
     @ObservedObject var vm: TuningForkViewModel
+    @ObservedObject private var entitlement = EntitlementStore.shared
 
     var body: some View {
+        let proToneUnlocked = entitlement.isFeatureUnlocked(.referenceTonePro)
         VStack(spacing: Lumen.Spacing.md) {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
@@ -403,34 +421,124 @@ private struct TuningForkPanel: View {
                 }
             }
 
+            VStack(spacing: 8) {
+                HStack {
+                    Text("音量 \(Int((vm.volume * 100).rounded()))%")
+                        .font(Lumen.caption)
+                        .foregroundStyle(palette.inkSecondary)
+                    Slider(
+                        value: Binding(
+                            get: { Double(vm.volume) },
+                            set: { vm.volume = Float($0) }
+                        ),
+                        in: 0.1...1.0
+                    )
+                    .tint(palette.accent)
+                }
+                HStack(spacing: 8) {
+                    ForEach([ReferenceTimbre.pureSine, .warmHarmonic], id: \.self) { timbre in
+                        let locked = timbre == .warmHarmonic && !proToneUnlocked
+                        let selected = vm.timbre == timbre
+                        Button {
+                            if locked {
+                                _ = entitlement.requireOrPrompt(.referenceTonePro)
+                            } else {
+                                vm.timbre = timbre
+                            }
+                        } label: {
+                            Text(timbre == .pureSine ? "纯正弦" : (locked ? "温暖泛音 · PRO" : "温暖泛音"))
+                                .font(Lumen.caption)
+                                .foregroundStyle(selected ? palette.bgCanvas : palette.inkPrimary)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(selected ? palette.accent : palette.bgSurface, in: Capsule())
+                        }
+                    }
+                    Spacer()
+                }
+            }
+
             ScrollView {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 10)], spacing: 10) {
-                    ForEach(vm.tones, id: \.stepFromA4) { tone in
-                        let playing = vm.playingStep == tone.stepFromA4
-                        let selected = vm.selectedStep == tone.stepFromA4
-                        Button { vm.toggle(tone) } label: {
-                            VStack(spacing: 4) {
-                                Text(tone.noteName.replacingOccurrences(of: "#", with: "♯"))
-                                    .font(Lumen.label.weight(.semibold))
-                                Text(String(format: "%.1f Hz", tone.frequencyHz))
-                                    .font(.system(size: 11, design: .monospaced))
-                                if abs(tone.centsFromNote) >= 0.05 {
-                                    Text(String(format: "%+.1fc", tone.centsFromNote))
-                                        .font(.system(size: 10))
+                VStack(alignment: .leading, spacing: Lumen.Spacing.md) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 10)], spacing: 10) {
+                        ForEach(vm.tones, id: \.stepFromA4) { tone in
+                            let playing = vm.playingStep == tone.stepFromA4
+                            let selected = vm.selectedStep == tone.stepFromA4
+                            Button { vm.toggle(tone) } label: {
+                                VStack(spacing: 4) {
+                                    Text(tone.noteName.replacingOccurrences(of: "#", with: "♯"))
+                                        .font(Lumen.label.weight(.semibold))
+                                    Text(String(format: "%.1f Hz", tone.frequencyHz))
+                                        .font(.system(size: 11, design: .monospaced))
+                                    if abs(tone.centsFromNote) >= 0.05 {
+                                        Text(String(format: "%+.1fc", tone.centsFromNote))
+                                            .font(.system(size: 10))
+                                    }
+                                }
+                                .foregroundStyle(playing ? palette.bgCanvas : palette.inkPrimary)
+                                .frame(maxWidth: .infinity, minHeight: 64)
+                                .background(
+                                    playing
+                                        ? palette.accent
+                                        : selected ? palette.accent.opacity(0.16) : palette.bgSurface,
+                                    in: RoundedRectangle(cornerRadius: 14)
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 14)
+                                        .stroke(selected ? palette.accent : palette.lineSubtle)
+                                )
+                            }
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text(proToneUnlocked ? "音程比例对照" : "音程比例对照 · PRO")
+                                .font(Lumen.caption.weight(.semibold))
+                                .foregroundStyle(palette.inkSecondary)
+                            Spacer()
+                            ForEach([IntervalRatioSet.justIntonation, .pythagoreanPentatonic], id: \.self) { set in
+                                let selected = vm.ratioSet == set
+                                Button {
+                                    if proToneUnlocked || entitlement.requireOrPrompt(.referenceTonePro) {
+                                        vm.ratioSet = set
+                                    }
+                                } label: {
+                                    Text(set == .justIntonation ? "纯律" : "三分损益")
+                                        .font(Lumen.caption)
+                                        .foregroundStyle(selected ? palette.bgCanvas : palette.inkPrimary)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 5)
+                                        .background(selected ? palette.accent : palette.bgSurface, in: Capsule())
                                 }
                             }
-                            .foregroundStyle(playing ? palette.bgCanvas : palette.inkPrimary)
-                            .frame(maxWidth: .infinity, minHeight: 64)
-                            .background(
-                                playing
-                                    ? palette.accent
-                                    : selected ? palette.accent.opacity(0.16) : palette.bgSurface,
-                                in: RoundedRectangle(cornerRadius: 14)
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 14)
-                                    .stroke(selected ? palette.accent : palette.lineSubtle)
-                            )
+                        }
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 112), spacing: 8)], spacing: 8) {
+                            ForEach(vm.intervals, id: \.id) { item in
+                                let playing = vm.playingIntervalId == item.id
+                                Button {
+                                    if proToneUnlocked || entitlement.requireOrPrompt(.referenceTonePro) {
+                                        vm.playInterval(item)
+                                    }
+                                } label: {
+                                    VStack(spacing: 2) {
+                                        Text("\(item.labelZh) (\(item.ratioLabel))")
+                                            .font(Lumen.caption.weight(.semibold))
+                                        Text(String(format: "%.1f Hz · %+.1fc", item.frequencyHz, item.centsVs12tet))
+                                            .font(.system(size: 10, design: .monospaced))
+                                    }
+                                    .foregroundStyle(playing ? palette.bgCanvas : palette.inkPrimary)
+                                    .frame(maxWidth: .infinity, minHeight: 46)
+                                    .background(
+                                        playing ? palette.accent : palette.bgSurface,
+                                        in: RoundedRectangle(cornerRadius: 12)
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 12)
+                                            .stroke(palette.lineSubtle)
+                                    )
+                                }
+                            }
                         }
                     }
                 }

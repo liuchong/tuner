@@ -3,6 +3,8 @@ import SwiftUI
 struct DesktopRootView: View {
     @State private var selection = DesktopSection.defaultSelection
     @StateObject private var practice = PracticeWorkspaceModel()
+    @StateObject private var settings = SettingsStore.shared
+    @ObservedObject private var entitlement = EntitlementStore.shared
     @Environment(\.scenePhase) private var scenePhase
     @State private var pendingTask: PracticeTask?
 
@@ -47,6 +49,9 @@ struct DesktopRootView: View {
         }
         .onChange(of: scenePhase) { _, _ in updateCapture() }
         .onDisappear { practice.suspend() }
+        .sheet(isPresented: $entitlement.isSheetVisible) {
+            ProUpgradeSheet(store: entitlement, isEnglish: settings.language.resolvesToEnglish())
+        }
     }
     private func updateCapture() {
         if scenePhase == .active && [.tuner, .instruments, .analysis].contains(selection) { practice.requestCapture() }

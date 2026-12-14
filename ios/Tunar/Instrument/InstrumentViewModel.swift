@@ -334,6 +334,11 @@ final class InstrumentViewModel: ObservableObject {
 
     // MARK: - 管乐型号与转调
 
+    func windVariantId(keyName: String, holeSystem: String) -> String? {
+        let candidates = windVariants.filter { $0.keyName == keyName }
+        return (candidates.first { $0.holeSystemName == holeSystem } ?? candidates.first)?.id
+    }
+
     /// 换调性时保留孔制、筒音级和当前调音高亮。
     func selectKey(_ name: String) {
         guard kind == .wind else { return }

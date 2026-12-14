@@ -167,8 +167,10 @@ struct DesktopTunerView: View {
 
 private struct ReferenceToneSheet: View {
     @ObservedObject var viewModel: TuningForkViewModel
+    @ObservedObject private var entitlement = EntitlementStore.shared
 
     var body: some View {
+        let proToneUnlocked = entitlement.isFeatureUnlocked(.referenceTonePro)
         VStack(alignment: .leading, spacing: 16) {
             HStack {
                 VStack(alignment: .leading) {
@@ -185,26 +187,93 @@ private struct ReferenceToneSheet: View {
                 }
                 Button("完成", action: viewModel.close)
             }
-            ScrollView {
-                LazyVGrid(
-                    columns: [GridItem(.adaptive(minimum: 118), spacing: 10)],
-                    spacing: 10
-                ) {
-                    ForEach(viewModel.tones, id: \.stepFromA4) { tone in
-                        let playing = viewModel.playingStep == tone.stepFromA4
-                        Button {
-                            viewModel.toggle(tone)
-                        } label: {
-                            VStack(spacing: 4) {
-                                Text(tone.noteName.replacingOccurrences(of: "#", with: "♯"))
-                                    .font(.headline)
-                                Text(String(format: "%.1f Hz", tone.frequencyHz))
-                                    .font(.caption.monospacedDigit())
-                            }
-                            .frame(maxWidth: .infinity, minHeight: 54)
+            HStack(spacing: 16) {
+                Text("音量 \(Int((viewModel.volume * 100).rounded()))%")
+                    .monospacedDigit()
+                    .frame(width: 84, alignment: .leading)
+                Slider(
+                    value: Binding(
+                        get: { Double(viewModel.volume) },
+                        set: { viewModel.volume = Float($0) }
+                    ),
+                    in: 0.1...1.0
+                )
+                .frame(maxWidth: 220)
+                Spacer()
+                ForEach([ReferenceTimbre.pureSine, .warmHarmonic], id: \.self) { timbre in
+                    let locked = timbre == .warmHarmonic && !proToneUnlocked
+                    let selected = viewModel.timbre == timbre
+                    Button(timbre == .pureSine ? "纯正弦" : (locked ? "温暖泛音 · PRO" : "温暖泛音")) {
+                        if locked {
+                            _ = entitlement.requireOrPrompt(.referenceTonePro)
+                        } else {
+                            viewModel.timbre = timbre
                         }
-                        .buttonStyle(.bordered)
-                        .tint(playing ? MacTheme.accent : nil)
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(selected ? MacTheme.accent : nil)
+                }
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    LazyVGrid(
+                        columns: [GridItem(.adaptive(minimum: 118), spacing: 10)],
+                        spacing: 10
+                    ) {
+                        ForEach(viewModel.tones, id: \.stepFromA4) { tone in
+                            let playing = viewModel.playingStep == tone.stepFromA4
+                            Button {
+                                viewModel.toggle(tone)
+                            } label: {
+                                VStack(spacing: 4) {
+                                    Text(tone.noteName.replacingOccurrences(of: "#", with: "♯"))
+                                        .font(.headline)
+                                    Text(String(format: "%.1f Hz", tone.frequencyHz))
+                                        .font(.caption.monospacedDigit())
+                                }
+                                .frame(maxWidth: .infinity, minHeight: 54)
+                            }
+                            .buttonStyle(.bordered)
+                            .tint(playing ? MacTheme.accent : nil)
+                        }
+                    }
+                    HStack {
+                        Text(proToneUnlocked ? "音程比例对照" : "音程比例对照 · PRO")
+                            .font(.headline)
+                        Spacer()
+                        ForEach([IntervalRatioSet.justIntonation, .pythagoreanPentatonic], id: \.self) { set in
+                            let selected = viewModel.ratioSet == set
+                            Button(set == .justIntonation ? "纯律" : "三分损益") {
+                                if proToneUnlocked || entitlement.requireOrPrompt(.referenceTonePro) {
+                                    viewModel.ratioSet = set
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                            .tint(selected ? MacTheme.accent : nil)
+                        }
+                    }
+                    LazyVGrid(
+                        columns: [GridItem(.adaptive(minimum: 150), spacing: 10)],
+                        spacing: 10
+                    ) {
+                        ForEach(viewModel.intervals, id: \.id) { item in
+                            let playing = viewModel.playingIntervalId == item.id
+                            Button {
+                                if proToneUnlocked || entitlement.requireOrPrompt(.referenceTonePro) {
+                                    viewModel.playInterval(item)
+                                }
+                            } label: {
+                                VStack(spacing: 2) {
+                                    Text("\(item.labelZh) (\(item.ratioLabel))")
+                                        .font(.subheadline.weight(.medium))
+                                    Text(String(format: "%.1f Hz · %+.1fc", item.frequencyHz, item.centsVs12tet))
+                                        .font(.caption.monospacedDigit())
+                                }
+                                .frame(maxWidth: .infinity, minHeight: 48)
+                            }
+                            .buttonStyle(.bordered)
+                            .tint(playing ? MacTheme.accent : nil)
+                        }
                     }
                 }
             }

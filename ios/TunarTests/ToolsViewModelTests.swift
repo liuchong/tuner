@@ -1,5 +1,9 @@
 import XCTest
+#if os(macOS)
+@testable import TunarMac
+#else
 @testable import Tunar
+#endif
 
 private final class FakeTonePlayer: ReferenceTonePlaying {
     var played: [Double] = []
@@ -11,11 +15,15 @@ private final class FakeTonePlayer: ReferenceTonePlaying {
 
 @MainActor
 final class ToolsViewModelTests: XCTestCase {
-    func testCoreProvidesAntiMotionSicknessAt100Hz() {
+    func testCoreProvidesAcousticReferenceTones() {
         let tones = CorePresets.toolTones()
-        XCTAssertEqual(tones.first?.id, "anti_motion_sickness")
-        XCTAssertEqual(tones.first?.displayName, "防晕车")
+        XCTAssertEqual(tones.count, 2)
+        XCTAssertEqual(tones.first?.id, "acoustic_100hz")
+        XCTAssertEqual(tones.first?.displayName, "100Hz 低频纯音")
         XCTAssertEqual(tones.first?.frequencyHz ?? 0, 100, accuracy: 1e-9)
+        XCTAssertEqual(tones.last?.id, "acoustic_1000hz")
+        XCTAssertEqual(tones.last?.displayName, "1kHz 声学基准音")
+        XCTAssertEqual(tones.last?.frequencyHz ?? 0, 1000, accuracy: 1e-9)
     }
 
     func testToggleStartsAndStopsTone() throws {

@@ -25,6 +25,7 @@ struct DesktopAnalysisView: View {
     @StateObject private var vm = TunerViewModel(useRawEvents: true)
     @StateObject private var history = SpectrumHistoryBuffer()
     @StateObject private var access = MacMicrophoneAccess()
+    @ObservedObject private var entitlement = EntitlementStore.shared
     @State private var mode = DesktopAnalysisMode.spectrum
     @State private var range = DesktopSpectrumRange.musical
     @State private var frozenSnapshot: FrozenDesktopAnalysisSnapshot?
@@ -181,13 +182,26 @@ struct DesktopAnalysisView: View {
                     }
                     .pickerStyle(.segmented)
                     if mode == .spectrum {
-                        Picker("范围", selection: $range) {
-                            ForEach(DesktopSpectrumRange.allCases, id: \.self) {
-                                Text($0.rawValue).tag($0)
+                        let spectrumUnlocked = entitlement.isFeatureUnlocked(.professionalSpectrum)
+                        Picker(
+                            "范围",
+                            selection: Binding(
+                                get: { spectrumUnlocked ? range : .musical },
+                                set: { next in
+                                    if next == .full && !entitlement.requireOrPrompt(.professionalSpectrum) {
+                                        return
+                                    }
+                                    range = next
+                                }
+                            )
+                        ) {
+                            ForEach(DesktopSpectrumRange.allCases, id: \.self) { item in
+                                Text(item == .full && !spectrumUnlocked ? "\(item.rawValue) · PRO" : item.rawValue)
+                                    .tag(item)
                             }
                         }
                         .pickerStyle(.segmented)
-                        .frame(width: 160)
+                        .frame(width: 210)
                     }
                 }
                 HStack {
@@ -213,7 +227,7 @@ struct DesktopAnalysisView: View {
     private var analysisChart: some View {
         switch mode {
         case .spectrum:
-            let full = range == .full
+            let full = entitlement.isFeatureUnlocked(.professionalSpectrum) && range == .full
             DesktopSpectrumChart(
                 live: full ? history.currentWideSpectrum : history.currentSpectrum,
                 peak: full ? history.peakWideSpectrum : history.peakSpectrum,

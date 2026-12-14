@@ -17,6 +17,78 @@ private func coreWindFingeringChart(
     windFingeringChart(variantId: variantId, tongyinDegree: tongyinDegree, scope: scope)
 }
 
+private func coreEvaluateEntitlement(
+    lifetimeUnlocked: Bool,
+    trialExpiresAtEpochSecs: UInt64?,
+    nowEpochSecs: UInt64
+) -> EntitlementState {
+    evaluateEntitlement(
+        lifetimeUnlocked: lifetimeUnlocked,
+        trialExpiresAtEpochSecs: trialExpiresAtEpochSecs,
+        nowEpochSecs: nowEpochSecs
+    )
+}
+
+private func coreGrantRewardedTrial(
+    currentExpiresAtEpochSecs: UInt64?,
+    nowEpochSecs: UInt64,
+    durationSecs: UInt64
+) -> UInt64 {
+    grantRewardedTrial(
+        currentExpiresAtEpochSecs: currentExpiresAtEpochSecs,
+        nowEpochSecs: nowEpochSecs,
+        durationSecs: durationSecs
+    )
+}
+
+private func coreIsFeatureUnlocked(state: EntitlementState, feature: ProFeature) -> Bool {
+    isFeatureUnlocked(state: state, feature: feature)
+}
+
+private func coreIsStringTuningPro(instrumentId: String, tuningId: String) -> Bool {
+    isStringTuningPro(instrumentId: instrumentId, tuningId: tuningId)
+}
+
+private func coreIsWindVariantPro(instrumentId: String, variantId: String) -> Bool {
+    isWindVariantPro(instrumentId: instrumentId, variantId: variantId)
+}
+
+private func coreIsMetronomeSoundPro(soundId: String) -> Bool {
+    isMetronomeSoundPro(soundId: soundId)
+}
+
+private func coreListProFeatures() -> [ProFeatureSpec] { listProFeatures() }
+private func coreDefaultMetronomePresets() -> [MetronomePreset] { defaultMetronomePresets() }
+private func coreValidateMetronomePreset(_ preset: MetronomePreset) throws -> MetronomePreset {
+    try validateMetronomePreset(preset: preset)
+}
+private func coreEncodeMetronomePresetsJson(_ presets: [MetronomePreset]) throws -> String {
+    try encodeMetronomePresetsJson(presets: presets)
+}
+private func coreDecodeMetronomePresetsJson(_ json: String) throws -> [MetronomePreset] {
+    try decodeMetronomePresetsJson(json: json)
+}
+private func coreReferenceToneProfile(
+    frequencyHz: Double,
+    sampleRate: Double,
+    timbre: ReferenceTimbre,
+    volume: Float
+) -> ReferenceToneProfile {
+    referenceToneProfile(
+        frequencyHz: frequencyHz,
+        sampleRate: sampleRate,
+        timbre: timbre,
+        volume: volume
+    )
+}
+private func coreListIntervalReferences(
+    rootHz: Double,
+    a4Hz: Double,
+    ratioSet: IntervalRatioSet
+) -> [IntervalReference] {
+    listIntervalReferences(rootHz: rootHz, a4Hz: a4Hz, ratioSet: ratioSet)
+}
+
 /// 引擎门面协议（业务逻辑全在 Rust core；协议化便于 XCTest mock）。
 
 protocol PitchEngine {
@@ -143,6 +215,83 @@ enum CorePresets {
         UniffiPitchEngine(config: config).listReferenceTones()
     }
     static func toolTones() -> [ToolTone] { listToolTones() }
+
+    static func evaluateEntitlement(
+        lifetimeUnlocked: Bool,
+        trialExpiresAtEpochSecs: UInt64?,
+        nowEpochSecs: UInt64
+    ) -> EntitlementState {
+        coreEvaluateEntitlement(
+            lifetimeUnlocked: lifetimeUnlocked,
+            trialExpiresAtEpochSecs: trialExpiresAtEpochSecs,
+            nowEpochSecs: nowEpochSecs
+        )
+    }
+
+    static func grantRewardedTrial(
+        currentExpiresAtEpochSecs: UInt64?,
+        nowEpochSecs: UInt64,
+        durationSecs: UInt64
+    ) -> UInt64 {
+        coreGrantRewardedTrial(
+            currentExpiresAtEpochSecs: currentExpiresAtEpochSecs,
+            nowEpochSecs: nowEpochSecs,
+            durationSecs: durationSecs
+        )
+    }
+
+    static func isFeatureUnlocked(state: EntitlementState, feature: ProFeature) -> Bool {
+        coreIsFeatureUnlocked(state: state, feature: feature)
+    }
+
+    static func isStringTuningPro(instrumentId: String, tuningId: String) -> Bool {
+        coreIsStringTuningPro(instrumentId: instrumentId, tuningId: tuningId)
+    }
+
+    static func isWindVariantPro(instrumentId: String, variantId: String) -> Bool {
+        coreIsWindVariantPro(instrumentId: instrumentId, variantId: variantId)
+    }
+
+    static func isMetronomeSoundPro(soundId: String) -> Bool {
+        coreIsMetronomeSoundPro(soundId: soundId)
+    }
+
+    static func proFeatures() -> [ProFeatureSpec] { coreListProFeatures() }
+    static func defaultMetronomePresets() -> [MetronomePreset] { coreDefaultMetronomePresets() }
+
+    static func validateMetronomePreset(_ preset: MetronomePreset) throws -> MetronomePreset {
+        try coreValidateMetronomePreset(preset)
+    }
+
+    static func encodeMetronomePresetsJson(_ presets: [MetronomePreset]) throws -> String {
+        try coreEncodeMetronomePresetsJson(presets)
+    }
+
+    static func decodeMetronomePresetsJson(_ json: String) throws -> [MetronomePreset] {
+        try coreDecodeMetronomePresetsJson(json)
+    }
+
+    static func referenceToneProfile(
+        frequencyHz: Double,
+        sampleRate: Double,
+        timbre: ReferenceTimbre,
+        volume: Float
+    ) -> ReferenceToneProfile {
+        coreReferenceToneProfile(
+            frequencyHz: frequencyHz,
+            sampleRate: sampleRate,
+            timbre: timbre,
+            volume: volume
+        )
+    }
+
+    static func intervalReferences(
+        rootHz: Double,
+        a4Hz: Double,
+        ratioSet: IntervalRatioSet
+    ) -> [IntervalReference] {
+        coreListIntervalReferences(rootHz: rootHz, a4Hz: a4Hz, ratioSet: ratioSet)
+    }
 }
 
 /// 默认调音器配置（C 大调、简谱、A4=440、-45dBFS、12-TET）。

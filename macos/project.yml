@@ -9,6 +9,7 @@ targets:
     platform: macOS
     sources:
       - TunarMac
+      - path: ../ios/Tunar/Commercial
       - path: ../ios/Tunar/Practice
       - path: ../ios/TunarCore/Sources/TunarCore/tunar_core.swift
       - path: ../ios/Tunar/Bridge/EngineBridge.swift
@@ -56,6 +57,10 @@ targets:
       - TunarMacTests
       - path: ../ios/TunarTests/PracticeWorkspaceTests.swift
       - path: ../ios/TunarTests/InputPolicySettingsTests.swift
+      - path: ../ios/TunarTests/ToolsViewModelTests.swift
+      - path: ../ios/TunarTests/EntitlementStoreTests.swift
+      - path: ../ios/TunarTests/MetronomePresetTests.swift
+      - path: ../ios/TunarTests/ReferenceToneProTests.swift
     dependencies:
       - target: TunarMac
     settings:
