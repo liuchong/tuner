@@ -33,6 +33,9 @@
 | open_g | Open G | D4 B3 G3 D3 G2 D2 |
 | dadgad | DADGAD | D4 A3 G3 D3 A2 D2 |
 | half_step_down | 降半音 | Eb4 Bb3 Gb3 Db3 Ab2 Eb2 |
+| open_d | Open D | D4 A3 F#3 D3 A2 D2 |
+| full_step_down | 降全音 (D Standard) | D4 A3 F3 C3 G2 D2 |
+| drop_c | Drop C | D4 A3 F3 C3 G2 C2 |
 
 ## 2. 尤克里里（ukulele，4 弦）
 
@@ -58,6 +61,9 @@
 | mansanxian | 慢三弦（F 调正调同） | — | C3 D3 F3 G3 A3 C4 D4 |
 | jinwuxian | 紧五弦（降 B 调） | 五弦紧半音 | C3 D3 F3 G3 A#3 C4 D4 |
 | manjiao | 慢角调 | 三弦慢全音 | C3 D3 D#3(≈E3 降) G3 A3 C4 D4 |
+| qingshang | 清商调 | 紧二五七弦 | C3 D#3(Eb3) F3 G3 A#3 C4 D#4(Eb4) |
+| wuyi | 无射调 | 紧五弦、慢一弦 | A#2(Bb2) D3 F3 G3 A#3 C4 D4 |
+| manshang | 慢商调 | 慢二弦同大弦 | C3 C3 F3 G3 A3 C4 D4 |
 
 > 实现注：慢角调三弦为 Eb3。若与学术记载有出入，以可听音高为准并在本表修正。
 

@@ -258,7 +258,8 @@ single-needle presentation. Native timers may not clear the target or needle.
   bar keeps Settings highlighted and Back returns to Settings). On macOS it is a dedicated
   "小工具" sidebar destination between Metronome and Settings.
 - Content: one card per entry of core `list_tool_tones()`, in order, showing name, summary,
-  and a play/stop button. Currently only "防晕车" (anti-motion-sickness, pure 100 Hz sine).
+  and a play/stop button. Neutral acoustic test tones (100 Hz low-frequency pure sine
+  and 1 kHz acoustic reference sine) are rendered directly from core.
   Native code never hard-codes frequencies.
 - Playback reuses the reference-tone sine player (20 ms fades, same gain and audio focus).
   At most one tone plays; tapping the playing card stops it, tapping another switches the
@@ -318,3 +319,10 @@ M13 input policy is implemented. The new production entry separates accepted mea
 ## M13 effective implementation contract
 
 All three platforms share input controls in settings and the practice workspace: Auto/Manual, Soft/General/Noisy, Fast/Balanced/Steady and retention Off/5 seconds/15 seconds/Until next. Advanced controls expose manual gate, hysteresis and reset. Calibration provides waiting/progress/confirmation/cancel/recoverable-error states; permission denial preserves history access. Workspace labels Live/Last measurement/Review, independently presenting live level, open/close thresholds, background and metronome risk. A stopped-note summary covers the last 300 ms of trusted measurements with at least 150 ms valid coverage, otherwise it reports insufficient short-note data. Previous-condition results remain separate. Wide desktop layouts expose input controls in the inspector, with an inspector entry on narrow screens.
+
+## Pro Commercialization & Extended Interactions (M14)
+
+- **Pro Gating & Upgrade Sheet**: When Pro is locked, gated entries (microtonal temperaments, Chinese solfège, advanced input policy, alternate string tunings, expanded wind variants/chromatic detail, practice recording/export, wide spectrum/named snapshots, Pro metronome sounds/presets, warm-harmonic timbre, and interval references) display a `PRO` badge and open `ProUpgradeSheet` offering a 24-hour rewarded trial, lifetime purchase, and restore purchases.
+- **Metronome Preset Bar**: Provides quick preset chips and a management sheet to apply, save, rename, and delete up to 32 custom presets.
+- **Tuning-Fork Extensions**: Adds an independent volume slider (10%–100%), Pure Sine / Warm Harmonic timbre selector, and Just Intonation / Pythagorean interval-ratio references with tap-to-audition.
+- **Language & Banner**: Settings includes System / Simplified Chinese / English switching plus privacy/compliance details. The bottom banner collapses whenever ads are disabled.

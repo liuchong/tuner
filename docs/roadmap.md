@@ -16,6 +16,7 @@
 | M11 | 目标音锁定、真实音分轨迹、测量会话与桌面任务布局 | [练音工作区](practice-workspace.md) A1–A7、A11–A12 | 已实现；自动测试和本机原生验收通过，真机/环境缺口见[报告](verification/practice-workspace/report.md) |
 | M12 | 命名快照比较、选区统计、本地保存与导出 | [练音工作区](practice-workspace.md) A5、A7–A10、A12 | 已实现；自动测试和本机原生验收通过，真机/环境缺口见[报告](verification/practice-workspace/report.md) |
 | M13 | 环境门限、可信测量/显示分离、断音保持与诊断 | [真实环境输入设计](input-behavior.md) A1–A12 | 已实现；374项自动测试及本机原生验收通过，实机矩阵边界见[报告](verification/input-behavior/report.md) |
+| M14 | Pro 功能缺口补齐与商业化基线（权益门控、24h 试用、节拍预设、双音色与音程参考、扩展定弦、双语切换与架构分层） | [商业化架构](commercial-architecture.md) | 已实现；Rust 核心 198 项、Android 构建与 95 项 JVM 单测、macOS 35 项测试与 iOS Swift 6 全量类型检查通过（iOS 模拟器运行时执行受当前 Intel 宿主机及 Xcode 缺失 iOS 26.5 组件限制未在本机运行） |
 
 指法流派 / 替代变体、参考音音色与音程比例参考为后续候选，边界见练音工作区 §6、§8。
 M11/M12提供分析测量保存/回看/导出，不含PCM录音或音频回放；不启动自动目标。

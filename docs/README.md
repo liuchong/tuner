@@ -15,6 +15,7 @@ changes that alter behavior must update both versions in the same commit.
 | Native macOS app | [macos-native](en/macos-native.md) | [macos-native](macos-native.md) |
 | Practice workspace | [practice-workspace](en/practice-workspace.md) | [练音工作区](practice-workspace.md) |
 | Real-world input behavior | [Input behavior](en/input-behavior.md) | [真实环境输入设计](input-behavior.md) |
+| Commercial architecture | [commercial-architecture](en/commercial-architecture.md) | [商业化架构](commercial-architecture.md) |
 | Roadmap | [roadmap](en/roadmap.md) | [roadmap](roadmap.md) |
 
 Brand rule: the product is **TUNAR** in English and **吐呐** in Simplified Chinese.

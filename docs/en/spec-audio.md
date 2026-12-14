@@ -110,3 +110,8 @@ M13 input policy is implemented. The new production entry separates accepted mea
 CaptureHub keeps one actual capture stream: measurements carries the current window, events carries the coherent full-frame presentation cached by the core, and InputStatus remains live. Retention must never mix old Hz with a new spectrum. Calibration in settings/workspace acquires a shared capture lease, stops reference/metronome output, waits for core output protection, and pauses recording without automatic resume. Cancellation, navigation, backgrounding and input reconstruction release ownership; input changes invalidate calibration. Reference output/tails are excluded from scores. Speaker metronome use displays a risk hint and recommends headphones; no echo cancellation is claimed.
 
 Apple analysis uses 16 fixed slots to absorb multi-hop hardware batches and drops bounded startup backlog without compressing sample time. Main-queue delivery checks capture generation so a stopped callback cannot restore live availability. Input recovery updates the message without resuming recording.
+
+## Commercial Extensions: Reference Timbres, Volume & Ad Audio Safety
+
+- Reference-tone players render `PureSine` and `WarmHarmonic` using anti-aliased normalized harmonic weights from core `reference_tone_profile` with independent 10%–100% volume scaling, zero audio-callback allocations, 20 ms fades, and `ReferenceToneActivity` protection.
+- Before presenting any commercial rewarded ad, native adapters pause active capture (keeping practice recording paused) and stop all active reference tones, instrument chimes, and metronome playback.

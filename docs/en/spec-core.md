@@ -99,12 +99,15 @@ States are `Quiet`, `Acquiring`, `Tracking`, and `Holding`.
 Default `noise_gate_dbfs` is -45 dBFS and valid settings are -60 to -30 dBFS. Native
 layers have no additional timeout that clears core state.
 
-### 4.4 Reference-tone table
+### 4.4 Reference-tone table, dual timbre, and interval ratios
 
 The table uses current A4 and temperament, includes every step whose frequency is
 80–1500 Hz, is strictly frequency-ordered, and provides step offset, frequency,
 temperament, nearest 12-TET note name, and cents from that note. Native playback uses
 these frequencies verbatim.
+
+- `reference_tone_profile(frequency_hz, sample_rate, timbre, volume)` builds anti-aliased harmonic weights for `PureSine` (`[1.0]`) and `WarmHarmonic` (`[1.0, 0.42, 0.20, 0.08]` filtered below `0.45 * sample_rate`), normalized and scaled by `0.72 * clamp(volume, 0.05..=1.0)`.
+- `list_interval_references(root_hz, a4_hz, ratio_set)` returns exact frequencies and cents differences against 12-TET for `JustIntonation` and `PythagoreanPentatonic` intervals over `root_hz` in `40..=2000` Hz.
 
 ### 4.5 Tool tones
 
@@ -115,11 +118,19 @@ display order:
   `frequency_hz`.
 - The frequency defines the tool itself and does **not** follow A4 calibration or
   temperament, so this is a global function rather than an engine method.
-- There is currently one entry: `anti_motion_sickness` ("防晕车", anti-motion-sickness),
-  a pure 100 Hz sine.
+- Neutral acoustic test tones are exposed without medical claims: `acoustic_100hz` (`100 Hz` low-frequency pure sine) and `acoustic_1000hz` (`1000 Hz` acoustic reference sine).
 - `id` values are unique; frequencies stay within the audible 20–20000 Hz range. New tools
   only change the core preset table; all three UIs render the list and never hard-code
   frequencies natively.
+
+### 4.6 Commercialization entitlements and trial state machine
+
+- `evaluate_entitlement` and `grant_rewarded_trial` implement deterministic `Free` / `Trial` (24 h per rewarded ad, capped at 7 days ahead) / `LifetimePro` evaluation.
+- `is_feature_unlocked`, `is_string_tuning_pro`, `is_wind_variant_pro`, `is_metronome_sound_pro`, and `list_pro_features` provide the single source of truth for feature gating across platforms.
+
+### 7.1 Custom metronome presets
+
+- `default_metronome_presets`, `validate_metronome_preset`, `encode_metronome_presets_json`, and `decode_metronome_presets_json` manage up to 32 validated custom presets (BPM `30–250`, beats `1–12`, unit `{2, 4, 8}`, trimmed non-empty name ≤ 40 chars).
 
 ## 5. Solfège and modes
 
@@ -508,3 +519,9 @@ M13 input policy is implemented. The new production entry separates accepted mea
 Production `analyze_input(pcm, InputFrameContext)` receives the real window-end sample position, capture generation and reference/metronome activity before DSP. Defaults are Auto/General/Balanced/UntilNext. Uncalibrated open/close thresholds are −45/−48 dBFS (General), −55/−58 (Soft), and −35/−41 (Noisy). Manual opening spans −80…−12 dBFS, with 3…12 dB hysteresis. A two-second P80 calibration requires confirmation for sustained tones; ordinary playing never trains the noise floor. Confirmation (60 ms), dropout grace (100 ms), and octave evidence (80 ms) use audio time. Display log-frequency response constants 40/80/140 ms never alter raw measurements, scores or decision revisions.
 
 New UniFFI records include InputPolicy, ResolvedInputPolicy, InputDiagnostics, InputFrameContext, InputStatus and CalibrationStatus, with matching enums and errors. Engine methods expose policy, calibration, input status, context reset and presentation_frame. AnalysisFrame adds optional input_diagnostics/measured_freq_hz. PracticeSession adds presentation/set_input_available; PracticePresentation separates source, display cents, measured frame, previous-condition result, live input, retained age and stopped-note summary. Files write schema 2 and read 1/2; legacy smoothed values are labelled and never reconstructed as raw. CSV adds raw/display Hz, basis and diagnostics.
+
+## Pro Commercialization & Extended Capability Contract
+
+- **Entitlements & Trial**: Exports `ProFeature`, `EntitlementTier`, `EntitlementState`, `ProFeatureSpec`, and functions `evaluate_entitlement`, `grant_rewarded_trial`, `is_feature_unlocked`, `is_string_tuning_pro`, `is_wind_variant_pro`, `is_metronome_sound_pro`, and `list_pro_features`.
+- **Metronome Presets**: Exports `MetronomePreset`, `MetronomePresetError`, and functions `default_metronome_presets`, `validate_metronome_preset`, `encode_metronome_presets_json`, and `decode_metronome_presets_json`.
+- **Reference Tone Extensions**: Exports `ReferenceTimbre`, `ReferenceToneProfile`, `IntervalRatioSet`, `IntervalReference`, and functions `reference_tone_profile` and `list_interval_references`.

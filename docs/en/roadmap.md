@@ -16,6 +16,7 @@
 | M11 | Locked targets, full-precision cents traces, measurement sessions, and desktop tasks | [Practice workspace](practice-workspace.md) A1–A7, A11–A12 | Implemented; automated/local native checks pass; device/environment gaps in [report](practice-verification.md) |
 | M12 | Named snapshot comparison, selection statistics, local saving and export | [Practice workspace](practice-workspace.md) A5, A7–A10, A12 | Implemented; automated/local native checks pass; device/environment gaps in [report](practice-verification.md) |
 | M13 | Environment gates, separate measurement/display, retained results and diagnostics | [Input behavior](input-behavior.md) A1–A12 | Implemented; 374 automated tests and local native checks pass; physical acceptance gaps in the [report](input-verification.md) |
+| M14 | Pro feature parity and commercialization baseline (entitlement gating, 24h trial, metronome presets, reference timbres/intervals, extended tunings, bilingual switcher) | [Commercial architecture](commercial-architecture.md) | Implemented; Rust core 198 tests, Android debug build + 95 JVM tests, macOS 35 tests, and iOS Swift 6 full type-check pass (iOS Simulator test execution skipped on this Intel x86_64 host lacking Xcode 26.5 platform runtime) |
 
 Fingering schools/alternates, reference timbres, and interval-ratio guides remain future candidates;
 see practice workspace §6 and §8. M11/M12 add analysis-measurement saving/review/export without PCM recording or audio playback. No automatic goal is started.

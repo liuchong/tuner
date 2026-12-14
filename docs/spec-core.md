@@ -28,8 +28,10 @@ src/
   fingering.rs  管乐器调性 + 筒音唱名 → 音阶目标
   smooth.rs     平滑滤波器
   signal.rs     输入门限滞回、连续帧确认、断音保持状态机
-  reference.rs  当前平均律的固定音高表
+  reference.rs  当前平均律的固定音高表、音色配置与音程比例参考
   metronome.rs  节拍引擎
+  metronome_preset.rs 节拍器自定义预设校验与编解码
+  entitlement.rs 商业化 Pro 权益目录、归属判定与 24h 试用评估
   spectrum.rs   FFT 频谱 + 泛音/和弦分析（§4a，v4 新增）
 ```
 
@@ -112,7 +114,7 @@ src/
 `AnalysisFrame` 必须回传输入电平、状态、是否保持和显示强度，原生界面据此渲染，不另设
 清空计时器。
 
-## 4d. 固定音高表
+## 4d. 固定音高表、双音色与音程比例
 
 `list_reference_tones()` 根据引擎当前的 A4 校准与平均律生成一个有序音级表：
 
@@ -122,6 +124,12 @@ src/
 - 每项包含 `step_from_a4`、`frequency_hz`、`temperament`、最近的 12 平均律音名以及
   相对该音名的音分差，便于非 12 平均律仍有可读标签。
 - core 只提供频率和标签，不访问扬声器，也不生成平台音频对象。
+- 参考音音色配置 `reference_tone_profile(frequency_hz, sample_rate, timbre, volume)`：
+  - 支持 `PureSine`（纯正弦）与 `WarmHarmonic`（柔和泛音 `[1.0, 0.42, 0.20, 0.08]`）；
+  - 过滤高于 `sample_rate * 0.45` 的高次谐波防止混叠，按保留谐波权重和归一化并乘以 `0.72 * clamp(volume, 0.05..=1.0)`，确保输出峰值不削波；`volume` 为非有限值时回落 `0.65`。
+- 音程比例参考 `list_interval_references(root_hz, a4_hz, ratio_set)`：
+  - 支持 `JustIntonation`（纯律：1:1、9:8、6:5、5:4、4:3、3:2、5:3、15:8、2:1）与 `PythagoreanPentatonic`（三分损益五声：1:1、9:8、81:64、3:2、27:16、2:1）；
+  - `root_hz` 需为 40–2000Hz 有限值，返回精确频率、最近 12-TET 音名及相对十二平均律的真实音分差。
 
 ## 4e. 小工具音频
 
@@ -129,9 +137,15 @@ src/
 
 - 每项包含稳定 `id`、显示名、一行说明与正弦波频率 `frequency_hz`。
 - 频率是工具本身的定义，**不随** A4 校准或律制变化，因此是全局函数而非引擎方法。
-- 当前只有一项：`anti_motion_sickness`「防晕车」，100Hz 纯正弦波。
+- 当前提供中性声学测试音：`acoustic_100hz`「100Hz 低频纯音」（100Hz 固定纯正弦声学测试音）与 `acoustic_1000hz`「1kHz 声学基准音」（1000Hz 固定纯正弦测试音），避免使用任何医疗功效表述。
 - `id` 在列表内唯一；频率必须落在 20–20000Hz 可闻范围内。新增工具只改 core 预设表，
   三端界面按列表渲染，不在原生层写死频率。
+
+## 4f. 商业化 Pro 权益与试用状态机
+
+- `evaluate_entitlement(lifetime_unlocked, trial_expires_at_epoch_secs, now_epoch_secs)`：返回 `Free`、`Trial` 或 `LifetimePro` 与 `ads_enabled`；
+- `grant_rewarded_trial(current_expires_at_epoch_secs, now_epoch_secs, duration_secs)`：以 `max(now, current_expires_at)` 为起点叠加最多 24 小时（86,400 秒），封顶 `now + 7天`（604,800 秒），使用饱和加法防溢出；
+- `is_feature_unlocked`、`is_string_tuning_pro`、`is_wind_variant_pro`、`is_metronome_sound_pro` 与 `list_pro_features` 统一所有端侧的免费/Pro 门控归属。
 
 ## 5. 唱名体系与调式
 
@@ -245,6 +259,12 @@ src/
 - tap tempo：输入连续 tap 的采样时间戳序列，取最近 ≤4 次间隔中位数换算 BPM；间隔对应 BPM 超出 30–250 的视为野值丢弃（全部越界则重置 tap 序列）。
 - 精度：连续 1000 tick 位置误差 < 1 采样（相对理论时刻累计误差不得线性增长）。
 - 实时安全：`render` 路径零分配（TickInfo 写入调用方提供的预分配缓冲或固定容量数组）。
+
+## 7a. 节拍器自定义预设（`metronome_preset.rs`）
+
+- 支持内置 4 组默认模板与最多 32 组自定义预设（名称修剪后非空且不超过 40 字符）。
+- 严格校验 `bpm ∈ [30, 250]`、`beats_per_bar ∈ [1, 12]`、`beat_unit ∈ {2, 4, 8}`，并自动将 `accents` 长度对齐 `beats_per_bar`。
+- 提供 `default_metronome_presets`、`validate_metronome_preset`、`encode_metronome_presets_json` 与 `decode_metronome_presets_json` 供多端持久化使用。
 
 ## 8. 测试基线（cargo test 必须全绿）
 
@@ -547,3 +567,9 @@ M13输入策略已实现：新生产入口使用实际采样位置与音频时�
 生产入口 `analyze_input(pcm, InputFrameContext)` 在 DSP 前接收真实帧末采样位置、采集代次及参考音/节拍活动。新默认 Auto/General/Balanced/UntilNext；未校准开启/关闭为 −45/−48 dBFS。Soft 为 −55/−58，Noisy 为 −35/−41；手动开启范围 −80…−12、差值3…12 dB。校准2秒按P80解析，持续音调需确认；不在演奏中自行训练背景。确认60ms、缺口100ms、近八度证据80ms，均使用音频时间。显示logHz响应40/80/140ms不改变raw测量、成绩或判定修订。
 
 UniFFI新增 `InputPolicy`、`ResolvedInputPolicy`、`InputDiagnostics`、`InputFrameContext`、`InputStatus`、`CalibrationStatus` 与枚举/错误；引擎导出 set/input_policy、begin_noise_calibration、confirm_noise_environment、cancel_noise_calibration、calibration_status、input_status、reset_input_context、presentation_frame。AnalysisFrame新增可空 input_diagnostics/measured_freq_hz；PracticeSession新增 presentation/set_input_available，PracticePresentation包含来源、显示音分、测量、前一条件结果、实时输入、保持年龄、停吹摘要。schema2写出并兼容读schema1；LegacySmoothed不回算为AcceptedRaw；CSV追加原始Hz、显示Hz、来源与诊断。
+
+## Pro 商业化能力与进阶扩展合同
+
+- **权益与试用**：导出 `ProFeature`、`EntitlementTier`、`EntitlementState`、`ProFeatureSpec`，以及自由函数 `evaluate_entitlement`、`grant_rewarded_trial`、`is_feature_unlocked`、`is_string_tuning_pro`、`is_wind_variant_pro`、`is_metronome_sound_pro`、`list_pro_features`。
+- **节拍器预设**：导出 `MetronomePreset`、`MetronomePresetError`，以及自由函数 `default_metronome_presets`、`validate_metronome_preset`、`encode_metronome_presets_json`、`decode_metronome_presets_json`。
+- **参考音进阶**：导出 `ReferenceTimbre`、`ReferenceToneProfile`、`IntervalRatioSet`、`IntervalReference`，以及自由函数 `reference_tone_profile`、`list_interval_references`。

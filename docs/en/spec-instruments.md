@@ -37,6 +37,9 @@ construction, range, and performance practice may use alternatives.
 | `open_g` | Open G | D4 B3 G3 D3 G2 D2 |
 | `dadgad` | DADGAD | D4 A3 G3 D3 A2 D2 |
 | `half_step_down` | Half-step down | Eb4 Bb3 Gb3 Db3 Ab2 Eb2 |
+| `open_d` | Open D | D4 A3 F#3 D3 A2 D2 |
+| `full_step_down` | Full-step down (D Standard) | D4 A3 F3 C3 G2 D2 |
+| `drop_c` | Drop C | D4 A3 F3 C3 G2 C2 |
 
 ## 2. Ukulele (`ukulele`, four strings)
 
@@ -55,6 +58,9 @@ construction, range, and performance practice may use alternatives.
 | `mansanxian` | Slow third string | C3 D3 F3 G3 A3 C4 D4 | F reference |
 | `jinwuxian` | Tight fifth string | C3 D3 F3 G3 A#3 C4 D4 | B-flat mode |
 | `manjiao` | Manjiao | C3 D3 Eb3 G3 A3 C4 D4 | lowered third |
+| `qingshang` | Qingshang | C3 Eb3 F3 G3 Bb3 C4 Eb4 | raised 2/5/7 |
+| `wuyi` | Wuyi | Bb2 D3 F3 G3 Bb3 C4 D4 | tight 5, slack 1 |
+| `manshang` | Manshang | C3 C3 F3 G3 A3 C4 D4 | slack 2 = string 1 |
 
 The orthodox F reference treats F as scale degree 1: C D F G A c d =
 5 6 1 2 3 5 6. `manjiao` uses Eb3 for the third string.
