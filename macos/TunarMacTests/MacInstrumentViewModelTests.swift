@@ -124,4 +124,33 @@ final class MacInstrumentViewModelTests: XCTestCase {
         }
         wait(for: [exp], timeout: 2.0)
     }
+
+    func testTappingStringAndWindCellsTriggersPreviewToneAndStopsOnLifecycleChange() {
+        final class FakePreviewPlayer: InstrumentTonePlaying {
+            var played: [Double] = []
+            var stopCount = 0
+            func playNote(frequencyHz: Double) { played.append(frequencyHz) }
+            func stop() { stopCount += 1 }
+        }
+
+        let player = FakePreviewPlayer()
+        let events = PassthroughSubject<AnalysisFrame, Never>()
+        let vm = InstrumentViewModel(
+            events: events.eraseToAnyPublisher(),
+            initialA4Hz: 442.0,
+            tonePlayer: player
+        )
+        vm.selectInstrument("guitar")
+        vm.selectString(4) // A2 @ A4=442 -> 110.5Hz
+        XCTAssertEqual(player.played.last ?? 0, 110.5, accuracy: 0.05)
+
+        vm.selectInstrument("dongxiao")
+        let chromaticNote = vm.chromaticNotes.first { $0.baseSemitones == 1 }!
+        vm.selectFingeringPreview(chromaticNote.id, scope: .chromatic)
+        XCTAssertEqual(player.played.last ?? 0, chromaticNote.freqHz, accuracy: 0.05)
+
+        let stopsBeforeRelease = player.stopCount
+        vm.releaseCapture()
+        XCTAssertGreaterThan(player.stopCount, stopsBeforeRelease)
+    }
 }

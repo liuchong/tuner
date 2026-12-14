@@ -1,6 +1,8 @@
 package com.liuchong.tunar.ui.instrument
 
 import androidx.lifecycle.SavedStateHandle
+import com.liuchong.tunar.audio.InstrumentTonePlayer
+import com.liuchong.tunar.audio.NoOpInstrumentTonePlayer
 import com.liuchong.tunar.corebinding.TunarCoreApi
 import com.liuchong.tunar.ui.tuner.FakeStream
 import kotlinx.coroutines.Dispatchers
@@ -230,12 +232,16 @@ class InstrumentViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private fun makeVm(preferences: InstrumentPreferences = InstrumentPreferences.InMemory()) =
+    private fun makeVm(
+        preferences: InstrumentPreferences = InstrumentPreferences.InMemory(),
+        tonePlayer: InstrumentTonePlayer = NoOpInstrumentTonePlayer,
+    ) =
         InstrumentViewModel(
             core = FakeCoreApi(),
             stream = stream,
             savedState = savedState,
             preferences = preferences,
+            tonePlayer = tonePlayer,
         )
 
     @Test
@@ -668,5 +674,57 @@ class InstrumentViewModelTest {
         stream.emitEvent(event(chromaticOnly.freqHz))
         assertEquals(chromaticOnly.noteName, vm.uiState.value.targetNoteName)
         assertEquals(0f, vm.uiState.value.centsToTarget ?: 99f, 0.2f)
+    }
+
+    @Test
+    fun `点按弦与管乐音高按钮播放当前A4校准参考音并在取消或切换时停音`() {
+        val played = mutableListOf<Double>()
+        var stopCount = 0
+        val player = object : InstrumentTonePlayer {
+            override fun playNote(frequencyHz: Double) {
+                played += frequencyHz
+            }
+
+            override fun stop() {
+                stopCount++
+            }
+        }
+        val vm = makeVm(tonePlayer = player)
+
+        // 点按吉他第 5 弦（A2=110Hz），再次点按应可重复响起。
+        vm.selectString(4)
+        vm.selectString(4)
+        assertEquals(2, played.size)
+        assertEquals(110.0, played[0], 0.05)
+        assertEquals(110.0, played[1], 0.05)
+
+        // 调整 A4 校准后再点按应使用新校准频率。
+        stream.config.value = stream.config.value.copy(a4Hz = 442.0)
+        vm.selectString(4)
+        assertEquals(110.5, played.last(), 0.05)
+
+        // 切回自动模式停音。
+        val stopsBeforeAuto = stopCount
+        vm.selectMode(SelectionMode.AUTO)
+        assertTrue(stopCount > stopsBeforeAuto)
+
+        // 切换管乐器停音；点选主表和十二音指法单元格响一声，再点取消钉住时停音。
+        vm.selectInstrument("dongxiao")
+        val note = vm.uiState.value.notes.first()
+        vm.previewMainFingering(note.fingeringId)
+        assertEquals(note.freqHz, played.last(), 0.05)
+
+        val stopsBeforeUnpin = stopCount
+        vm.previewMainFingering(note.fingeringId)
+        assertTrue(stopCount > stopsBeforeUnpin)
+
+        val detailNote = vm.uiState.value.detailNotes.first { it.baseSemitones == 1 }
+        vm.setDetailOpen(true)
+        vm.previewDetailFingering(detailNote.fingeringId)
+        assertEquals(detailNote.freqHz, played.last(), 0.05)
+
+        val stopsBeforeCloseDetail = stopCount
+        vm.setDetailOpen(false)
+        assertTrue(stopCount > stopsBeforeCloseDetail)
     }
 }

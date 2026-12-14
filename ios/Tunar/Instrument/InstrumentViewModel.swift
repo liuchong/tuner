@@ -208,6 +208,7 @@ final class InstrumentViewModel: ObservableObject {
     private var currentA4Hz: Double
     private let events: AnyPublisher<AnalysisFrame, Never>
     private let defaults: UserDefaults
+    private let tonePlayer: InstrumentTonePlaying
     private var acquired = false
     private var cancellables = Set<AnyCancellable>()
 
@@ -215,10 +216,12 @@ final class InstrumentViewModel: ObservableObject {
         events: AnyPublisher<AnalysisFrame, Never>? = nil,
         a4Publisher: AnyPublisher<Double, Never>? = nil,
         initialA4Hz: Double? = nil,
-        defaults: UserDefaults = .standard
+        defaults: UserDefaults = .standard,
+        tonePlayer: InstrumentTonePlaying = NoOpInstrumentTonePlayer()
     ) {
         self.events = events ?? CaptureHub.shared.events.eraseToAnyPublisher()
         self.defaults = defaults
+        self.tonePlayer = tonePlayer
         self.currentA4Hz = initialA4Hz ?? CaptureHub.shared.a4Subject.value
         headstockStyle = defaults.string(forKey: Self.headstockStyleKey)
             .flatMap(HeadstockStyle.init(rawValue:)) ?? .inline6
@@ -255,13 +258,23 @@ final class InstrumentViewModel: ObservableObject {
     }
 
     func releaseCapture() {
+        tonePlayer.stop()
         guard acquired else { return }
         CaptureHub.shared.release()
         acquired = false
     }
 
+    func stopPreviewTone() {
+        tonePlayer.stop()
+    }
+
+    deinit {
+        tonePlayer.stop()
+    }
+
     func selectInstrument(_ id: String) {
         guard let inst = instruments.first(where: { $0.id == id }) else { return }
+        tonePlayer.stop()
         instrumentId = id
         instrumentName = inst.displayName
         clearReading()
@@ -284,6 +297,7 @@ final class InstrumentViewModel: ObservableObject {
 
     func selectTuning(_ id: String) {
         guard let tuning = tunings.first(where: { $0.id == id }) else { return }
+        tonePlayer.stop()
         tuningId = id
         tuningName = tuning.displayName
         strings = tuning.strings.map { string in
@@ -299,13 +313,17 @@ final class InstrumentViewModel: ObservableObject {
         clearReading()
     }
 
-    func selectMode(_ mode: SelectionMode) { self.mode = mode }
+    func selectMode(_ mode: SelectionMode) {
+        if mode == .auto { tonePlayer.stop() }
+        self.mode = mode
+    }
 
-    /// 点按弦按钮、弦轴或琴弦：锁定该弦并切到手动模式。
+    /// 点按弦按钮、弦轴或琴弦：锁定该弦、切到手动模式，并试听该弦 A4 校准后的目标音高。
     func selectString(_ index: Int) {
         guard strings.indices.contains(index) else { return }
         manualIndex = index
         mode = .manual
+        tonePlayer.playNote(frequencyHz: strings[index].freqHz)
     }
 
     func selectHeadstockStyle(_ style: HeadstockStyle) {
@@ -319,6 +337,7 @@ final class InstrumentViewModel: ObservableObject {
     /// 换调性时保留孔制、筒音级和当前调音高亮。
     func selectKey(_ name: String) {
         guard kind == .wind else { return }
+        tonePlayer.stop()
         let candidates = windVariants.filter { $0.keyName == name }
         guard !candidates.isEmpty else { return }
         let target = candidates.first { $0.holeSystemName == holeSystem } ?? candidates[0]
@@ -332,6 +351,7 @@ final class InstrumentViewModel: ObservableObject {
                   $0.keyName == keyName && $0.holeSystemName == name
               })
         else { return }
+        tonePlayer.stop()
         applyWindVariant(target.id, degree: tongyinDegree)
     }
 
@@ -389,21 +409,34 @@ final class InstrumentViewModel: ObservableObject {
         )?.keyDisplay
     }
 
-    /// 主表和详情分别记住用户点选的孔位；再点同一条取消点选，回到实时识别。
+    /// 主表和详情分别记住用户点选的孔位并试听该音；再点同一条取消点选并停音，回到实时识别。
     func selectFingeringPreview(_ id: Int32, scope: WindFingeringScope) {
         guard kind == .wind else { return }
         switch scope {
         case .scale:
-            guard scaleNotes.contains(where: { $0.id == id }) else { return }
-            scalePreviewNoteId = scalePreviewNoteId == id ? nil : id
+            guard let note = scaleNotes.first(where: { $0.id == id }) else { return }
+            if scalePreviewNoteId == id {
+                scalePreviewNoteId = nil
+                tonePlayer.stop()
+            } else {
+                scalePreviewNoteId = id
+                tonePlayer.playNote(frequencyHz: note.freqHz)
+            }
         case .chromatic:
-            guard chromaticNotes.contains(where: { $0.id == id }) else { return }
-            chromaticPreviewNoteId = chromaticPreviewNoteId == id ? nil : id
+            guard let note = chromaticNotes.first(where: { $0.id == id }) else { return }
+            if chromaticPreviewNoteId == id {
+                chromaticPreviewNoteId = nil
+                tonePlayer.stop()
+            } else {
+                chromaticPreviewNoteId = id
+                tonePlayer.playNote(frequencyHz: note.freqHz)
+            }
         }
     }
 
-    /// 详情打开时按十二音目标校音；主页面始终只按主表选择目标。
+    /// 详情打开时按十二音目标校音，关闭详情时停止试听；主页面始终只按主表选择目标。
     func setChromaticDetailPresented(_ presented: Bool) {
+        if !presented { tonePlayer.stop() }
         guard supportsChromatic else { return }
         isChromaticDetailPresented = presented
         if let frequency = lastDetectedFrequency {

@@ -38,6 +38,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,9 +61,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.liuchong.tunar.audio.AudioTrackInstrumentTonePlayer
 import com.liuchong.tunar.audio.CaptureHub
 import com.liuchong.tunar.corebinding.TunarCore
 import com.liuchong.tunar.ui.common.AudioPermissionGate
@@ -87,10 +91,15 @@ fun InstrumentScreen(
                 stream = CaptureHub,
                 savedState = createSavedStateHandle(),
                 preferences = InstrumentPreferences.Shared(context),
+                tonePlayer = AudioTrackInstrumentTonePlayer(context),
             )
         })
     },
 ) {
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.stopPreviewTone() }
+    DisposableEffect(viewModel) {
+        onDispose { viewModel.stopPreviewTone() }
+    }
     AudioPermissionGate(onGranted = viewModel::startCapture) {
         val state by viewModel.uiState.collectAsStateWithLifecycle()
         val animatedCents = remember { Animatable(0f) }
@@ -112,6 +121,7 @@ fun InstrumentScreen(
                 InstrumentSwitcher(state, viewModel::selectInstrument)
                 ControlRow(state, viewModel)
                 androidx.compose.material3.TextButton(onClick = {
+                    viewModel.stopPreviewTone()
                     if (state.kind == InstrumentKind.WIND) {
                         val note = state.notes.firstOrNull { it.fingeringId == state.mainPreviewFingeringId }
                             ?: state.notes.firstOrNull { it.active } ?: state.notes.firstOrNull()

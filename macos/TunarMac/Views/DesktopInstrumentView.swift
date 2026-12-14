@@ -3,7 +3,7 @@ import SwiftUI
 struct DesktopInstrumentView: View {
     var onPractice: (Int32, String, String, Int32?) -> Void = { _, _, _, _ in }
     @Environment(\.scenePhase) private var scenePhase
-    @StateObject private var vm = InstrumentViewModel()
+    @StateObject private var vm = InstrumentViewModel(tonePlayer: InstrumentTonePlayer())
     @StateObject private var access = MacMicrophoneAccess()
 
     var body: some View {
@@ -20,6 +20,7 @@ struct DesktopInstrumentView: View {
                             }
                             Spacer()
                             Button("设为练习目标，打开练音") {
+                                vm.stopPreviewTone()
                                 if vm.kind == .wind, let note = vm.scaleDiagramNote {
                                     onPractice(note.midi, vm.instrumentId, vm.variantId, note.id)
                                 } else if let item = vm.strings.first(where: { $0.index - 1 == vm.selectedStringIndex })
@@ -63,7 +64,10 @@ struct DesktopInstrumentView: View {
         .onAppear {
             applyCaptureLifecycle(scenePhase)
         }
-        .onDisappear { vm.releaseCapture() }
+        .onDisappear {
+            vm.stopPreviewTone()
+            vm.releaseCapture()
+        }
         .onChange(of: scenePhase) { _, phase in
             applyCaptureLifecycle(phase)
         }
@@ -76,6 +80,7 @@ struct DesktopInstrumentView: View {
                 vm.startCapture()
             }
         case .release:
+            vm.stopPreviewTone()
             vm.releaseCapture()
         }
     }

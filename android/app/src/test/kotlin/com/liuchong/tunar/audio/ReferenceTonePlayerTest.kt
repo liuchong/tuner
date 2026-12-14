@@ -119,4 +119,30 @@ class ReferenceTonePlayerTest {
 
         player.close()
     }
+
+    @Test
+    fun `乐器短音播放器起振后停音可正常排空并释放焦点与活跃状态`() {
+        val output = FakeReferenceToneOutput()
+        val focus = FakeReferenceToneAudioFocus()
+        val player = AudioTrackInstrumentTonePlayer(
+            outputFactory = { output },
+            audioFocus = focus,
+        )
+
+        // 空闲状态 stop 不得泄漏活跃标记或触发未申请的 abandon
+        player.stop()
+        assertEquals(0, focus.abandoned)
+
+        player.playNote(110.0)
+        assertTrue(output.started.await(1, TimeUnit.SECONDS))
+        assertTrue(output.written.await(1, TimeUnit.SECONDS))
+        assertTrue(ReferenceToneActivity.isActive)
+
+        player.stop()
+        assertTrue(output.released.await(1, TimeUnit.SECONDS))
+        assertTrue(focus.abandonedSignal.await(1, TimeUnit.SECONDS))
+        assertTrue(!ReferenceToneActivity.isActive)
+
+        player.close()
+    }
 }

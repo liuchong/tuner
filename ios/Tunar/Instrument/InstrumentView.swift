@@ -5,7 +5,8 @@ struct InstrumentView: View {
     @EnvironmentObject private var practice: PracticeWorkspaceModel
     @State private var showingPractice = false
     @Environment(\.lumen) private var palette
-    @StateObject private var vm = InstrumentViewModel()
+    @Environment(\.scenePhase) private var scenePhase
+    @StateObject private var vm = InstrumentViewModel(tonePlayer: InstrumentTonePlayer())
 
     @State private var animatedCents: Float = 0
     @State private var appliedLaunchOverride = false
@@ -25,6 +26,7 @@ struct InstrumentView: View {
                     HStack {
                         Spacer(minLength: 0)
                         Button {
+                            vm.stopPreviewTone()
                             if vm.kind == .wind, let note = vm.scaleDiagramNote {
                                 practice.lockInstrument(
                                     midi: note.midi,
@@ -89,7 +91,13 @@ struct InstrumentView: View {
             }
             vm.startCapture()
         }
-        .onDisappear { vm.releaseCapture() }
+        .onDisappear {
+            vm.stopPreviewTone()
+            vm.releaseCapture()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { vm.stopPreviewTone() }
+        }
         .onChange(of: vm.centsToTarget) { _, newValue in
             withAnimation(.easeOut(duration: NeedlePresentation.followDuration)) {
                 animatedCents = NeedlePresentation.clampedCents(newValue ?? 0)
@@ -582,7 +590,6 @@ private struct GuqinPanel: View {
                 selectedIndex: vm.selectedStringIndex,
                 ink: ink,
                 onSelect: { index in
-                    guard vm.selectedStringIndex != index else { return }
                     TunarHaptics.shared.tick()
                     vm.selectString(index)
                 }

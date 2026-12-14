@@ -371,6 +371,50 @@ final class InstrumentViewModelTests: XCTestCase {
         }
     }
 
+    func testTappingPitchButtonsPlaysA4CalibratedPreviewToneAndStopsOnUnpinOrSwitch() {
+        final class FakePreviewPlayer: InstrumentTonePlaying {
+            var played: [Double] = []
+            var stopCount = 0
+            func playNote(frequencyHz: Double) { played.append(frequencyHz) }
+            func stop() { stopCount += 1 }
+        }
+
+        let player = FakePreviewPlayer()
+        let a4 = CurrentValueSubject<Double, Never>(440.0)
+        let vm = InstrumentViewModel(
+            events: subject.eraseToAnyPublisher(),
+            a4Publisher: a4.eraseToAnyPublisher(),
+            initialA4Hz: 440.0,
+            tonePlayer: player
+        )
+        vm.selectInstrument("guitar")
+        vm.selectString(4) // A2 = 110Hz
+        vm.selectString(4) // 重复点按应再响一次
+        XCTAssertEqual(player.played.count, 2)
+        XCTAssertEqual(player.played[0], 110.0, accuracy: 0.05)
+        XCTAssertEqual(player.played[1], 110.0, accuracy: 0.05)
+
+        let stopsBeforeAuto = player.stopCount
+        vm.selectMode(.auto)
+        XCTAssertGreaterThan(player.stopCount, stopsBeforeAuto)
+
+        vm.selectInstrument("dongxiao")
+        let note = vm.scaleNotes.first!
+        vm.selectFingeringPreview(note.id, scope: .scale)
+        XCTAssertEqual(player.played.last ?? 0, note.freqHz, accuracy: 0.05)
+
+        let stopsBeforeUnpin = player.stopCount
+        vm.selectFingeringPreview(note.id, scope: .scale)
+        XCTAssertGreaterThan(player.stopCount, stopsBeforeUnpin)
+
+        vm.setChromaticDetailPresented(true)
+        let detailNote = vm.chromaticNotes.first { $0.baseSemitones == 1 }
+        vm.selectFingeringPreview(detailNote.id, scope: .chromatic)
+        let stopsBeforeCloseDetail = player.stopCount
+        vm.setChromaticDetailPresented(false)
+        XCTAssertGreaterThan(player.stopCount, stopsBeforeCloseDetail)
+    }
+
     /// 事件经 receive(on: main) 异步投递，测试需让主队列跑一轮。
     private func pump() {
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))

@@ -3,6 +3,8 @@ package com.liuchong.tunar.ui.instrument
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.liuchong.tunar.audio.InstrumentTonePlayer
+import com.liuchong.tunar.audio.NoOpInstrumentTonePlayer
 import com.liuchong.tunar.audio.TunarEventStream
 import com.liuchong.tunar.corebinding.TunarCoreApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -122,6 +124,7 @@ class InstrumentViewModel(
     private val stream: TunarEventStream,
     private val savedState: SavedStateHandle,
     private val preferences: InstrumentPreferences = InstrumentPreferences.InMemory(),
+    private val tonePlayer: InstrumentTonePlayer = NoOpInstrumentTonePlayer,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(InstrumentUiState())
@@ -191,6 +194,7 @@ class InstrumentViewModel(
     /** 选择乐器。 */
     fun selectInstrument(id: String) {
         val instrument = _uiState.value.instruments.firstOrNull { it.id == id } ?: return
+        tonePlayer.stop()
         lastFrequencyHz = null
         savedState[KEY_INSTRUMENT] = id
         when (instrument.kind) {
@@ -255,6 +259,7 @@ class InstrumentViewModel(
     fun selectTuning(tuningId: String) {
         val state = _uiState.value
         val tuning = state.tunings.firstOrNull { it.id == tuningId } ?: return
+        tonePlayer.stop()
         savedState[KEY_TUNING] = tuningId
         _uiState.update {
             it.copy(
@@ -278,16 +283,23 @@ class InstrumentViewModel(
 
     /** 选择模式（自动/手动）。 */
     fun selectMode(mode: SelectionMode) {
+        if (mode == SelectionMode.AUTO) tonePlayer.stop()
         savedState[KEY_MODE] = mode.name
         _uiState.update { it.copy(mode = mode) }
     }
 
-    /** 点选某弦：锁定目标并切到手动模式。 */
+    /** 点选某弦：锁定目标、切到手动模式，并试听该弦 A4 校准后的目标音高。 */
     fun selectString(index: Int) {
-        if (index !in _uiState.value.strings.indices) return
+        val item = _uiState.value.strings.getOrNull(index) ?: return
         savedState[KEY_STRING] = index
         savedState[KEY_MODE] = SelectionMode.MANUAL.name
         _uiState.update { it.copy(manualIndex = index, mode = SelectionMode.MANUAL) }
+        tonePlayer.playNote(item.freqHz)
+    }
+
+    /** 立即停止当前音高试听。 */
+    fun stopPreviewTone() {
+        tonePlayer.stop()
     }
 
     /** 吉他琴头样式：Fender 式 6-in-line / Gibson 式 3+3，跨启动保留。 */
@@ -301,6 +313,7 @@ class InstrumentViewModel(
     fun selectWindKey(name: String) {
         val state = _uiState.value
         if (state.kind != InstrumentKind.WIND) return
+        tonePlayer.stop()
         val candidates = state.windVariants.filter { it.keyName == name }
         val target = candidates.firstOrNull { it.holeSystemName == state.holeSystem }
             ?: candidates.firstOrNull { it.holeCount.toInt() == DEFAULT_HOLE_COUNT }
@@ -313,6 +326,7 @@ class InstrumentViewModel(
     fun selectHoleSystem(name: String) {
         val state = _uiState.value
         if (state.kind != InstrumentKind.WIND) return
+        tonePlayer.stop()
         val target = state.windVariants.firstOrNull {
             it.keyName == state.keyName && it.holeSystemName == name
         } ?: return
@@ -354,42 +368,49 @@ class InstrumentViewModel(
         selectDetailTongyinDegree(_uiState.value.detailTongyinDegree + delta)
     }
 
-    /** 主表点选预览：点选后大图固定显示该指法，再点同一条回到实时识别。 */
+    /** 主表点选预览：点选后大图固定显示该指法并试听目标音高，再点同一条回到实时识别并停音。 */
     fun previewMainFingering(fingeringId: Int) {
+        var previewFreq: Double? = null
+        var unpinned = false
         _uiState.update { state ->
-            if (
-                state.kind != InstrumentKind.WIND ||
-                state.notes.none { it.fingeringId == fingeringId }
-            ) {
+            previewFreq = null
+            unpinned = false
+            val note = state.notes.firstOrNull { it.fingeringId == fingeringId }
+            if (state.kind != InstrumentKind.WIND || note == null) {
                 state
             } else {
-                state.copy(
-                    mainPreviewFingeringId = fingeringId
-                        .takeIf { it != state.mainPreviewFingeringId },
-                )
+                val nextId = fingeringId.takeIf { it != state.mainPreviewFingeringId }
+                if (nextId != null) previewFreq = note.freqHz else unpinned = true
+                state.copy(mainPreviewFingeringId = nextId)
             }
         }
+        previewFreq?.let(tonePlayer::playNote)
+        if (unpinned) tonePlayer.stop()
     }
 
-    /** 详情表点选预览；与主表预览互不覆盖，同样再点一次回到实时识别。 */
+    /** 详情表点选预览；与主表预览互不覆盖，同样点选试听、再点取消并停音。 */
     fun previewDetailFingering(fingeringId: Int) {
+        var previewFreq: Double? = null
+        var unpinned = false
         _uiState.update { state ->
-            if (
-                state.kind != InstrumentKind.WIND ||
-                state.detailNotes.none { it.fingeringId == fingeringId }
-            ) {
+            previewFreq = null
+            unpinned = false
+            val note = state.detailNotes.firstOrNull { it.fingeringId == fingeringId }
+            if (state.kind != InstrumentKind.WIND || note == null) {
                 state
             } else {
-                state.copy(
-                    detailPreviewFingeringId = fingeringId
-                        .takeIf { it != state.detailPreviewFingeringId },
-                )
+                val nextId = fingeringId.takeIf { it != state.detailPreviewFingeringId }
+                if (nextId != null) previewFreq = note.freqHz else unpinned = true
+                state.copy(detailPreviewFingeringId = nextId)
             }
         }
+        previewFreq?.let(tonePlayer::playNote)
+        if (unpinned) tonePlayer.stop()
     }
 
-    /** 切换十二音详情显示态，同步更新目标音分基准。 */
+    /** 切换十二音详情显示态，同步更新目标音分基准。关闭详情时停止点按试听。 */
     fun setDetailOpen(open: Boolean) {
+        if (!open) tonePlayer.stop()
         _uiState.update { state ->
             val next = state.copy(detailOpen = open)
             if (next.kind == InstrumentKind.WIND) {
@@ -583,6 +604,7 @@ class InstrumentViewModel(
     }
 
     override fun onCleared() {
+        tonePlayer.close()
         if (acquired) {
             stream.release()
             acquired = false

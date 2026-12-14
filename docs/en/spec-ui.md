@@ -74,6 +74,12 @@ instrument figure, the target readout, and the dial (2026-09-29).
   string is detected. Tapping any string button or a string in the figure locks that
   string within ±50 cents and the toggle turns off to "Manual"; tapping the toggle
   returns to auto. Switching instruments returns to auto.
+- **Tap audition**: tapping any string button or a string/peg on the figure (including
+  re-tapping an already locked string) plays a short A4-calibrated reference chime
+  (~1.25 s natural plucked decay with gentle overtones so bass strings stay audible on
+  phone speakers) for ear tuning and auditioning. Playback stops immediately when
+  switching back to auto, changing instrument/tuning, leaving the screen, or
+  backgrounding, and marks `ReferenceToneActivity` while sounding.
 - **Guitar and ukulele headstocks**: the figure is a line-art headstock (outline, nut,
   strings running from the nut to the posts, and tuner keys). Each string button sits on
   the same side as its tuner key, in the same order, joined to that key by a thin dashed
@@ -125,8 +131,9 @@ item of this section). The figure area is a rounded card.
   modern dongxiao placement; the back hole stays on the tube centerline and uses a dedicated color.
 - Each cell shows a fixed note name and a separate solfège badge; concatenated text such
   as `D3·5` is forbidden. Tapping either the note area or the solfège badge previews
-  that cell's complete fingering. A special base fingering may carry a small 叉 or 半
-  marker, but fingering kinds must never become separate lanes.
+  that cell's complete fingering and plays a short A4-calibrated reference chime (~1.25 s
+  natural decay) for auditioning; tapping the same cell again unpins it and stops playback.
+  A special base fingering may carry a small 叉 or 半 marker, but fingering kinds must never become separate lanes.
 - The large dongxiao shows only the pinned cell or the current live fingering. A pinned
   cell outranks live detection until the same cell is tapped again. Playing also
   shows cents, with the compact dial below.
