@@ -19,6 +19,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.liuchong.tunar.commercial.EntitlementStore
 import com.liuchong.tunar.corebinding.TunarCore
 import com.liuchong.tunar.audio.CaptureHub
 import com.liuchong.tunar.ui.common.AudioPermissionGate
@@ -42,6 +43,11 @@ private fun formatNote(text: String): String = text.replace("#", "♯")
 fun PracticeWorkspaceScreen(model: PracticeWorkspaceViewModel, onBack: () -> Unit, onAnalysis: () -> Unit) {
     val state by model.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val appContext = context.applicationContext
+    val entitlementStore = remember(appContext) { EntitlementStore.shared(appContext) }
+    val entitlement by entitlementStore.state.collectAsStateWithLifecycle()
+    val practiceUnlocked = entitlement.tier != EntitlementTier.FREE
+    val spectrumUnlocked = entitlement.tier != EntitlementTier.FREE
     val resolver = context.contentResolver
     val settingsRepository = remember(context) { DataStoreSettingsRepository(context.applicationContext) }
     val loadedSettings by settingsRepository.settings.collectAsStateWithLifecycle(initialValue = null)
@@ -69,13 +75,33 @@ fun PracticeWorkspaceScreen(model: PracticeWorkspaceViewModel, onBack: () -> Uni
             Box {
                 TextButton(onClick = { fileMenu = true }) { Text("文件") }
                 DropdownMenu(expanded = fileMenu, onDismissRequest = { fileMenu = false }) {
-                    DropdownMenuItem(text = { Text("打开测量 JSON") }, onClick = { fileMenu = false; open.launch(arrayOf("application/json", "application/octet-stream")) })
-                    DropdownMenuItem(text = { Text("保存完整测量") }, onClick = { fileMenu = false; saveJson.launch("TUNAR-measurement.json") })
-                    DropdownMenuItem(text = { Text("导出全部 CSV") }, onClick = { fileMenu = false; exportCsv = true; exportSelected = false; saveCsv.launch("TUNAR-measurement.csv") })
+                    DropdownMenuItem(text = { Text("打开测量 JSON") }, onClick = {
+                        fileMenu = false
+                        entitlementStore.requireOrPrompt(ProFeature.PRACTICE_WORKSPACE) {
+                            open.launch(arrayOf("application/json", "application/octet-stream"))
+                        }
+                    })
+                    DropdownMenuItem(text = { Text(if (practiceUnlocked) "保存完整测量" else "保存完整测量 · PRO") }, onClick = {
+                        fileMenu = false
+                        entitlementStore.requireOrPrompt(ProFeature.PRACTICE_WORKSPACE) {
+                            saveJson.launch("TUNAR-measurement.json")
+                        }
+                    })
+                    DropdownMenuItem(text = { Text(if (practiceUnlocked) "导出全部 CSV" else "导出全部 CSV · PRO") }, onClick = {
+                        fileMenu = false
+                        entitlementStore.requireOrPrompt(ProFeature.PRACTICE_WORKSPACE) {
+                            exportCsv = true; exportSelected = false; saveCsv.launch("TUNAR-measurement.csv")
+                        }
+                    })
                     DropdownMenuItem(
                         text = { Text(if (hasSelection) "导出选区 CSV" else "导出选区 CSV（请先统计选区）") },
                         enabled = hasSelection,
-                        onClick = { fileMenu = false; exportCsv = true; exportSelected = true; saveCsv.launch("TUNAR-selection.csv") },
+                        onClick = {
+                            fileMenu = false
+                            entitlementStore.requireOrPrompt(ProFeature.PRACTICE_WORKSPACE) {
+                                exportCsv = true; exportSelected = true; saveCsv.launch("TUNAR-selection.csv")
+                            }
+                        },
                     )
                     DropdownMenuItem(text = { Text("实时专业分析工具") }, onClick = { fileMenu = false; onAnalysis() })
                     DropdownMenuItem(text = { Text("清空本次测量") }, onClick = { fileMenu = false; clear = true })
@@ -86,7 +112,12 @@ fun PracticeWorkspaceScreen(model: PracticeWorkspaceViewModel, onBack: () -> Uni
             listOf("调音", "练音", "分析").forEach { task -> FilterChip(selected = state.task == task, onClick = { model.task(task) }, label = { Text(task) }) }
         }
         LiveInputStatus(inputStatus, compact=true)
-        SessionControls(state, model)
+        SessionControls(
+            state = state,
+            model = model,
+            practiceUnlocked = practiceUnlocked,
+            onRequirePracticePro = { entitlementStore.openUpgrade(ProFeature.PRACTICE_WORKSPACE) },
+        )
         state.fileMessage?.let { Text(it, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 16.dp)) }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (state.status.reviewId == null) {
@@ -118,9 +149,19 @@ fun PracticeWorkspaceScreen(model: PracticeWorkspaceViewModel, onBack: () -> Uni
                 PracticeCard("音准轨迹 · cents / 秒") { TracePlot(trace, state.displayConfig.toleranceCents, state.point?.timeSeconds, false, displayRange) }
                 PracticeCard("输入电平 · dBFS / 秒") { TracePlot(trace, 0.0, state.point?.timeSeconds, true) }
             }
-            if (state.task == "分析") AnalysisPanel(state, model)
+            if (state.task == "分析") AnalysisPanel(
+                state = state,
+                model = model,
+                spectrumUnlocked = spectrumUnlocked,
+                onRequireSpectrumPro = { entitlementStore.openUpgrade(ProFeature.PROFESSIONAL_SPECTRUM) },
+            )
             TargetFingering(state.displayConfig)
-            SnapshotPanel(state, model)
+            SnapshotPanel(
+                state = state,
+                model = model,
+                spectrumUnlocked = spectrumUnlocked,
+                onRequireSpectrumPro = { entitlementStore.openUpgrade(ProFeature.PROFESSIONAL_SPECTRUM) },
+            )
             if (state.task != "调音") StatisticsPanel(state, model)
         }
     }
@@ -134,13 +175,30 @@ fun PracticeWorkspaceScreen(model: PracticeWorkspaceViewModel, onBack: () -> Uni
 }
 
 @Composable
-private fun SessionControls(state: PracticeUiState, model: PracticeWorkspaceViewModel) {
+private fun SessionControls(
+    state: PracticeUiState,
+    model: PracticeWorkspaceViewModel,
+    practiceUnlocked: Boolean = true,
+    onRequirePracticePro: () -> Unit = {},
+) {
     val index = state.trace.indexOfFirst { it.id == state.status.reviewId }
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(enabled = state.status.state != PracticeRecordingState.COMPLETE && (state.captureRunning || state.status.state == PracticeRecordingState.RECORDING), onClick = {
-                if (state.status.state == PracticeRecordingState.RECORDING) model.pause() else model.start()
-            }) { Text(if (state.status.state == PracticeRecordingState.RECORDING) "暂停记录" else "开始 / 继续") }
+                if (state.status.state == PracticeRecordingState.RECORDING) {
+                    model.pause()
+                } else if (!practiceUnlocked) {
+                    onRequirePracticePro()
+                } else {
+                    model.start()
+                }
+            }) {
+                Text(
+                    if (state.status.state == PracticeRecordingState.RECORDING) "暂停记录"
+                    else if (practiceUnlocked) "开始 / 继续"
+                    else "开始记录 · PRO",
+                )
+            }
             TextButton(onClick = model::finish, enabled = state.status.count > 0u) { Text("完成") }
             TextButton(onClick = model::live, enabled = state.status.reviewId != null) { Text("返回实时") }
             TextButton(onClick = { state.trace.getOrNull(if (index < 0) state.trace.lastIndex else index - 1)?.let { model.review(it.id) } }, enabled = state.trace.isNotEmpty()) { Text("上一帧") }
@@ -238,9 +296,25 @@ private fun TracePlot(points: List<PracticeTracePoint>, tolerance: Double, curso
 }
 
 @Composable
-private fun AnalysisPanel(state: PracticeUiState, model: PracticeWorkspaceViewModel) {
+private fun AnalysisPanel(
+    state: PracticeUiState,
+    model: PracticeWorkspaceViewModel,
+    spectrumUnlocked: Boolean = true,
+    onRequireSpectrumPro: () -> Unit = {},
+) {
     PracticeCard("频谱比较 · 实线当前 / 虚线基准") {
-        Row { TextButton(enabled = state.status.baselineId != null, onClick = { model.normalize(!state.normalized) }) { Text(if (state.normalized && state.status.baselineId != null) "相对峰值" else "绝对 dBFS") }; TextButton(onClick = { model.wide(!state.wide) }) { Text(if (state.wide) "宽频" else "主频段") } }
+        Row {
+            TextButton(enabled = state.status.baselineId != null, onClick = { model.normalize(!state.normalized) }) {
+                Text(if (state.normalized && state.status.baselineId != null) "相对峰值" else "绝对 dBFS")
+            }
+            TextButton(onClick = {
+                if (!state.wide && !spectrumUnlocked) {
+                    onRequireSpectrumPro()
+                } else {
+                    model.wide(!state.wide)
+                }
+            }) { Text(if (state.wide) "宽频" else if (spectrumUnlocked) "主频段" else "宽频 · PRO") }
+        }
         state.comparisonError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         val bins = state.comparison?.current ?: if (state.wide) state.point?.frame?.wideSpectrumDb.orEmpty() else state.point?.frame?.spectrumDb.orEmpty()
         SpectrumPlot(bins, state.comparison?.reference)
@@ -284,11 +358,26 @@ private fun Envelope(minimum: List<Float>, maximum: List<Float>) {
 }
 
 @Composable
-private fun SnapshotPanel(state: PracticeUiState, model: PracticeWorkspaceViewModel) {
+private fun SnapshotPanel(
+    state: PracticeUiState,
+    model: PracticeWorkspaceViewModel,
+    spectrumUnlocked: Boolean = true,
+    onRequireSpectrumPro: () -> Unit = {},
+) {
     var name by remember { mutableStateOf("") }
     PracticeCard("命名比较样本 · ${state.snapshots.size}/8") {
         OutlinedTextField(value = name, onValueChange = { name = it.take(80) }, label = { Text("样本名称") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        TextButton(onClick = { model.snapshot(name); name = "" }, enabled = name.isNotBlank() && state.snapshots.size < 8 && state.point != null) { Text("保存当前帧") }
+        TextButton(
+            onClick = {
+                if (!spectrumUnlocked) {
+                    onRequireSpectrumPro()
+                } else {
+                    model.snapshot(name)
+                    name = ""
+                }
+            },
+            enabled = name.isNotBlank() && state.snapshots.size < 8 && state.point != null,
+        ) { Text(if (spectrumUnlocked) "保存当前帧" else "保存当前帧 · PRO") }
         state.snapshots.forEach { snapshot -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             TextButton(onClick = { model.baseline(if (state.status.baselineId == snapshot.id) null else snapshot.id) }) { Text("${if (state.status.baselineId == snapshot.id) "✓ " else ""}${snapshot.name}") }
             TextButton(onClick = { model.removeSnapshot(snapshot.id) }) { Text("删除") }

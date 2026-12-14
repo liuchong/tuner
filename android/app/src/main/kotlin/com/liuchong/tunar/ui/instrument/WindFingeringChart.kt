@@ -69,12 +69,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.liuchong.tunar.commercial.EntitlementStore
 import com.liuchong.tunar.ui.common.AuroraBackground
 import com.liuchong.tunar.ui.theme.LocalLumenColors
 import com.liuchong.tunar.ui.theme.TunarTypography
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import uniffi.tunar_core.FingeringKind
 import uniffi.tunar_core.HoleMark
+import uniffi.tunar_core.ProFeature
 import uniffi.tunar_core.WindRegister
 import kotlin.math.floor
 import kotlin.math.max
@@ -184,6 +188,10 @@ internal fun WindFingeringPanel(
     var showDetail by remember { mutableStateOf(false) }
     LaunchedEffect(showDetail) { viewModel.setDetailOpen(showDetail) }
     val colors = LocalLumenColors.current
+    val context = LocalContext.current
+    val entitlement = remember(context) { EntitlementStore.shared(context.applicationContext) }
+    val entitlementState by entitlement.state.collectAsStateWithLifecycle()
+    val windUnlocked = remember(entitlementState) { entitlement.isFeatureUnlocked(ProFeature.WIND_FULL_LIBRARY) }
     Box(
         modifier = modifier
             .background(colors.bgSurface, RoundedCornerShape(16.dp))
@@ -201,8 +209,20 @@ internal fun WindFingeringPanel(
             transposable = state.supportsTongyin,
             naturalScaleOnly = true,
             onPreview = viewModel::previewMainFingering,
-            onStepTongyin = viewModel::stepTongyin,
-            onOpenDetail = if (state.supportsChromatic) ({ showDetail = true }) else null,
+            onStepTongyin = { delta ->
+                if (entitlement.requireOrPrompt(ProFeature.WIND_FULL_LIBRARY)) {
+                    viewModel.stepTongyin(delta)
+                }
+            },
+            onOpenDetail = if (state.supportsChromatic) {
+                {
+                    if (windUnlocked || entitlement.requireOrPrompt(ProFeature.WIND_FULL_LIBRARY)) {
+                        showDetail = true
+                    }
+                }
+            } else {
+                null
+            },
             modifier = Modifier.fillMaxSize(),
         )
     }

@@ -189,9 +189,11 @@ object CaptureHub : TunarEventStream, TunarConfigSink {
     private var foreground=true
     private var routeEnabled=true
     private var calibrationLease=false
-    private fun refreshEnabled(){impl.setEnabled(foreground&&(routeEnabled||calibrationLease))}
+    private var adPaused=false
+    private fun refreshEnabled(){impl.setEnabled(foreground&&!adPaused&&(routeEnabled||calibrationLease))}
     fun setEnabled(value:Boolean){routeEnabled=value;refreshEnabled()}
     fun setRouteEnabled(value:Boolean){routeEnabled=value;refreshEnabled()}
+    fun setAdPaused(paused:Boolean){adPaused=paused;refreshEnabled()}
     fun setForeground(value:Boolean){foreground=value;if(!value){endCalibrationCapture()};refreshEnabled()}
     val inputStatus get()=impl.inputStatus
     val calibrationRequests=kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity=1)

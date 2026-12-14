@@ -21,20 +21,20 @@ private class FakeTonePlayer : ReferenceTonePlayer {
     override fun close() = stop()
 }
 
-private val antiMotion = ToolTone("anti_motion_sickness", "防晕车", "100Hz 纯正弦波", 100.0)
-private val other = ToolTone("other", "其他", "200Hz 纯正弦波", 200.0)
+private val acoustic100 = ToolTone("acoustic_100hz", "100Hz 低频纯音", "100Hz 固定频率声学参考信号", 100.0)
+private val acoustic1000 = ToolTone("acoustic_1000hz", "1kHz 声学基准音", "1000Hz 固定频率声学基准信号", 1000.0)
 
 class ToolsViewModelTest {
     @Test
-    fun `点击防晕车播放 100Hz，再次点击停止`() {
+    fun `点击 100Hz 纯音播放 100Hz，再次点击停止`() {
         val player = FakeTonePlayer()
-        val vm = ToolsViewModel(listOf(antiMotion), player)
+        val vm = ToolsViewModel(listOf(acoustic100), player)
 
-        vm.toggle(antiMotion)
+        vm.toggle(acoustic100)
         assertEquals(listOf(100.0), player.played)
-        assertEquals("anti_motion_sickness", vm.uiState.value.playingId)
+        assertEquals("acoustic_100hz", vm.uiState.value.playingId)
 
-        vm.toggle(antiMotion)
+        vm.toggle(acoustic100)
         assertNull(vm.uiState.value.playingId)
         assertEquals(1, player.stopCount)
     }
@@ -42,24 +42,24 @@ class ToolsViewModelTest {
     @Test
     fun `切换工具直接换频率，不先停止`() {
         val player = FakeTonePlayer()
-        val vm = ToolsViewModel(listOf(antiMotion, other), player)
+        val vm = ToolsViewModel(listOf(acoustic100, acoustic1000), player)
 
-        vm.toggle(antiMotion)
-        vm.toggle(other)
-        assertEquals(listOf(100.0, 200.0), player.played)
-        assertEquals("other", vm.uiState.value.playingId)
+        vm.toggle(acoustic100)
+        vm.toggle(acoustic1000)
+        assertEquals(listOf(100.0, 1000.0), player.played)
+        assertEquals("acoustic_1000hz", vm.uiState.value.playingId)
         assertEquals(0, player.stopCount)
     }
 
     @Test
     fun `离开页面停止播放，未播放时不重复停止`() {
         val player = FakeTonePlayer()
-        val vm = ToolsViewModel(listOf(antiMotion), player)
+        val vm = ToolsViewModel(listOf(acoustic100), player)
 
         vm.stop()
         assertEquals(0, player.stopCount)
 
-        vm.toggle(antiMotion)
+        vm.toggle(acoustic100)
         vm.stop()
         assertNull(vm.uiState.value.playingId)
         assertEquals(1, player.stopCount)

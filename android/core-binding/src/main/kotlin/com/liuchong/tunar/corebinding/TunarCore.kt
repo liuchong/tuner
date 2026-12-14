@@ -86,8 +86,53 @@ interface TunarCoreApi {
     fun midiToFreq(midi: Int, a4Hz: Double): Double
 }
 
+/** 商业化权益与 Pro 门控 core 接口（便于 JVM 单测注入纯 Kotlin 替身，避免触发 JNI）。 */
+interface EntitlementCoreApi {
+    fun evaluateEntitlement(
+        lifetimeUnlocked: Boolean,
+        trialExpiresAtEpochSecs: ULong?,
+        nowEpochSecs: ULong,
+    ): EntitlementState
+
+    fun grantRewardedTrial(
+        currentExpiresAtEpochSecs: ULong?,
+        nowEpochSecs: ULong,
+        durationSecs: ULong,
+    ): ULong
+
+    fun isFeatureUnlocked(state: EntitlementState, feature: ProFeature): Boolean
+    fun isStringTuningPro(instrumentId: String, tuningId: String): Boolean
+    fun isWindVariantPro(instrumentId: String, variantId: String): Boolean
+    fun isMetronomeSoundPro(soundId: String): Boolean
+    fun listProFeatures(): List<ProFeatureSpec>
+}
+
+/** 节拍器预设校验与 JSON 编解码接口。 */
+interface MetronomePresetCoreApi {
+    fun defaultPresets(): List<MetronomePreset>
+    fun validatePreset(preset: MetronomePreset): MetronomePreset
+    fun encodePresetsJson(presets: List<MetronomePreset>): String
+    fun decodePresetsJson(json: String): List<MetronomePreset>
+}
+
+/** 参考音双音色配置与纯律/三分损益音程比例接口。 */
+interface ReferenceToneCoreApi {
+    fun referenceToneProfile(
+        frequencyHz: Double,
+        sampleRate: Double,
+        timbre: ReferenceTimbre,
+        volume: Float,
+    ): ReferenceToneProfile
+
+    fun listIntervalReferences(
+        rootHz: Double,
+        a4Hz: Double,
+        ratioSet: IntervalRatioSet,
+    ): List<IntervalReference>
+}
+
 /** UniFFI 绑定之上的对外门面。 */
-object TunarCore : TunarCoreApi {
+object TunarCore : TunarCoreApi, EntitlementCoreApi, MetronomePresetCoreApi, ReferenceToneCoreApi {
     /** 真实引擎工厂。 */
     val engineFactory = PitchEngineFactory { config ->
         object : PitchEngine {
@@ -156,12 +201,81 @@ object TunarCore : TunarCoreApi {
     override fun midiToFreq(midi: Int, a4Hz: Double): Double =
         uniffi.tunar_core.midiToFreq(midi, a4Hz)
 
-    /** 小工具页的固定音频（如防晕车 100Hz），按展示顺序。 */
+    /** 小工具页的固定频率声学参考音，按展示顺序。 */
     fun toolTones(): List<ToolTone> = listToolTones()
 
     /** 创建节拍器引擎（见 MetronomeEngine.kt 门面）。 */
     fun createMetronome(config: MetronomeConfig): MetronomeEngine =
         uniffiMetronomeFactory.create(config)
+
+    override fun evaluateEntitlement(
+        lifetimeUnlocked: Boolean,
+        trialExpiresAtEpochSecs: ULong?,
+        nowEpochSecs: ULong,
+    ): EntitlementState = uniffi.tunar_core.evaluateEntitlement(
+        lifetimeUnlocked,
+        trialExpiresAtEpochSecs,
+        nowEpochSecs,
+    )
+
+    override fun grantRewardedTrial(
+        currentExpiresAtEpochSecs: ULong?,
+        nowEpochSecs: ULong,
+        durationSecs: ULong,
+    ): ULong = uniffi.tunar_core.grantRewardedTrial(
+        currentExpiresAtEpochSecs,
+        nowEpochSecs,
+        durationSecs,
+    )
+
+    override fun isFeatureUnlocked(state: EntitlementState, feature: ProFeature): Boolean =
+        uniffi.tunar_core.isFeatureUnlocked(state, feature)
+
+    override fun isStringTuningPro(instrumentId: String, tuningId: String): Boolean =
+        uniffi.tunar_core.isStringTuningPro(instrumentId, tuningId)
+
+    override fun isWindVariantPro(instrumentId: String, variantId: String): Boolean =
+        uniffi.tunar_core.isWindVariantPro(instrumentId, variantId)
+
+    override fun isMetronomeSoundPro(soundId: String): Boolean =
+        uniffi.tunar_core.isMetronomeSoundPro(soundId)
+
+    override fun listProFeatures(): List<ProFeatureSpec> =
+        uniffi.tunar_core.listProFeatures()
+
+    override fun defaultPresets(): List<MetronomePreset> =
+        uniffi.tunar_core.defaultMetronomePresets()
+
+    override fun validatePreset(preset: MetronomePreset): MetronomePreset =
+        uniffi.tunar_core.validateMetronomePreset(preset)
+
+    override fun encodePresetsJson(presets: List<MetronomePreset>): String =
+        uniffi.tunar_core.encodeMetronomePresetsJson(presets)
+
+    override fun decodePresetsJson(json: String): List<MetronomePreset> =
+        uniffi.tunar_core.decodeMetronomePresetsJson(json)
+
+    override fun referenceToneProfile(
+        frequencyHz: Double,
+        sampleRate: Double,
+        timbre: ReferenceTimbre,
+        volume: Float,
+    ): ReferenceToneProfile = uniffi.tunar_core.referenceToneProfile(
+        frequencyHz,
+        sampleRate,
+        timbre,
+        volume,
+    )
+
+    override fun listIntervalReferences(
+        rootHz: Double,
+        a4Hz: Double,
+        ratioSet: IntervalRatioSet,
+    ): List<IntervalReference> = uniffi.tunar_core.listIntervalReferences(
+        rootHz,
+        a4Hz,
+        ratioSet,
+    )
 }
 
 /** 纯数据初始状态；JVM替身不需要加载JNI。 */

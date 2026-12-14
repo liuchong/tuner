@@ -1,5 +1,6 @@
 package com.liuchong.tunar.ui.navigation
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MusicNote
@@ -21,14 +22,20 @@ import androidx.core.content.ContextCompat
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import com.liuchong.tunar.audio.AudioTrackReferenceTonePlayer
+import com.liuchong.tunar.commercial.AdBannerSlot
+import com.liuchong.tunar.commercial.EntitlementStore
+import com.liuchong.tunar.commercial.ProUpgradeSheet
+import com.liuchong.tunar.data.DataStoreSettingsRepository
 import com.liuchong.tunar.ui.practice.PracticeWorkspaceViewModel
 import com.liuchong.tunar.ui.practice.PracticeWorkspaceScreen
 import com.liuchong.tunar.ui.practice.PracticePresentation
+import com.liuchong.tunar.ui.settings.SettingsViewModel
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -65,6 +72,19 @@ fun AppNav() {
     val currentRoute = backStackEntry?.destination?.route
 
     val context = LocalContext.current
+    val appContext = context.applicationContext
+    val entitlementStore = remember(appContext) { EntitlementStore.shared(appContext) }
+    val settingsVm: SettingsViewModel = viewModel(
+        viewModelStoreOwner = context as ComponentActivity,
+        initializer = {
+            SettingsViewModel(
+                repo = DataStoreSettingsRepository(appContext),
+                configSink = com.liuchong.tunar.audio.CaptureHub,
+            )
+        },
+    )
+    val settings by settingsVm.settings.collectAsStateWithLifecycle()
+    val isEnglish = settings.language.resolvesToEnglish()
     val practice: PracticeWorkspaceViewModel = viewModel(viewModelStoreOwner = context as ComponentActivity)
     val player = remember { AudioTrackReferenceTonePlayer(context.applicationContext) }
     DisposableEffect(practice) {
@@ -113,33 +133,37 @@ fun AppNav() {
             }
         },
     ) { innerPadding ->
-        NavHost(
-            navController = navController,
-            startDestination = AppTab.TUNER.route,
-            modifier = Modifier.padding(innerPadding),
-        ) {
-            composable(AppTab.TUNER.route) {
-                TunerScreen(onOpenPractice = { navController.navigate("practice") { launchSingleTop = true } }, onOpenSpectrum = {
-                    navController.navigate(AppTab.SPECTRUM.route) {
-                        launchSingleTop = true
-                    }
-                })
+        Column(modifier = Modifier.padding(innerPadding)) {
+            NavHost(
+                navController = navController,
+                startDestination = AppTab.TUNER.route,
+                modifier = Modifier.weight(1f),
+            ) {
+                composable(AppTab.TUNER.route) {
+                    TunerScreen(onOpenPractice = { navController.navigate("practice") { launchSingleTop = true } }, onOpenSpectrum = {
+                        navController.navigate(AppTab.SPECTRUM.route) {
+                            launchSingleTop = true
+                        }
+                    })
+                }
+                composable(AppTab.INSTRUMENT.route) { InstrumentScreen(onPractice = { midi, instrument, variant, fingering ->
+                    practice.lockInstrument(midi, instrument, variant, fingering)
+                    navController.navigate("practice") { launchSingleTop = true }
+                }) }
+                composable("practice") { PracticeWorkspaceScreen(practice, onBack = { navController.popBackStack() }, onAnalysis = {
+                    navController.navigate(AppTab.SPECTRUM.route) { launchSingleTop = true }
+                }) }
+                composable(AppTab.SPECTRUM.route) { ProfessionalSpectrumScreen() }
+                composable(AppTab.METRONOME.route) { MetronomeScreen() }
+                composable(AppTab.SETTINGS.route) {
+                    SettingsScreen(onOpenTools = {
+                        navController.navigate(TOOLS_ROUTE) { launchSingleTop = true }
+                    })
+                }
+                composable(TOOLS_ROUTE) { ToolsScreen(onBack = navController::popBackStack) }
             }
-            composable(AppTab.INSTRUMENT.route) { InstrumentScreen(onPractice = { midi, instrument, variant, fingering ->
-                practice.lockInstrument(midi, instrument, variant, fingering)
-                navController.navigate("practice") { launchSingleTop = true }
-            }) }
-            composable("practice") { PracticeWorkspaceScreen(practice, onBack = { navController.popBackStack() }, onAnalysis = {
-                navController.navigate(AppTab.SPECTRUM.route) { launchSingleTop = true }
-            }) }
-            composable(AppTab.SPECTRUM.route) { ProfessionalSpectrumScreen() }
-            composable(AppTab.METRONOME.route) { MetronomeScreen() }
-            composable(AppTab.SETTINGS.route) {
-                SettingsScreen(onOpenTools = {
-                    navController.navigate(TOOLS_ROUTE) { launchSingleTop = true }
-                })
-            }
-            composable(TOOLS_ROUTE) { ToolsScreen(onBack = navController::popBackStack) }
+            AdBannerSlot(store = entitlementStore, isEnglish = isEnglish)
         }
     }
+    ProUpgradeSheet(store = entitlementStore, isEnglish = isEnglish)
 }

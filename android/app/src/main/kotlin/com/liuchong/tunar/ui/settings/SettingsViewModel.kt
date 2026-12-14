@@ -3,6 +3,7 @@ package com.liuchong.tunar.ui.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.liuchong.tunar.audio.TunarConfigSink
+import com.liuchong.tunar.commercial.AppLanguage
 import com.liuchong.tunar.data.AppSettings
 import com.liuchong.tunar.data.SettingsRepository
 import com.liuchong.tunar.data.ThemeMode
@@ -55,4 +56,7 @@ class SettingsViewModel(
 
     fun setTemperament(divisions: Int) =
         viewModelScope.launch { repo.setTemperament(divisions) }
+
+    fun setLanguage(language: AppLanguage) =
+        viewModelScope.launch { repo.setLanguage(language) }
 }

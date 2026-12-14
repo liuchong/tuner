@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -39,13 +40,18 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.liuchong.tunar.audio.CaptureHub
+import com.liuchong.tunar.commercial.AppLanguage
+import com.liuchong.tunar.commercial.CommercialStrings
+import com.liuchong.tunar.commercial.EntitlementStore
 import com.liuchong.tunar.corebinding.TunarCore
 import com.liuchong.tunar.data.DataStoreSettingsRepository
 import com.liuchong.tunar.data.SettingsRepository
 import com.liuchong.tunar.data.ThemeMode
 import java.util.Locale
+import uniffi.tunar_core.EntitlementTier
 import uniffi.tunar_core.KeyMode
 import uniffi.tunar_core.ModeKind
+import uniffi.tunar_core.ProFeature
 import uniffi.tunar_core.SolfegeSystem
 
 /** 设置页（spec-ui §4）。与 MainActivity 共享 activity 作用域 ViewModel。 */
@@ -67,6 +73,11 @@ fun SettingsScreen(
     },
 ) {
     val s by viewModel.settings.collectAsStateWithLifecycle()
+    val appContext = LocalContext.current.applicationContext
+    val entitlementStore = remember(appContext) { EntitlementStore.shared(appContext) }
+    val entitlement by entitlementStore.state.collectAsStateWithLifecycle()
+    val isEnglish = s.language.resolvesToEnglish()
+    val proUnlocked = entitlement.tier != EntitlementTier.FREE
     val toolsSummary = remember {
         TunarCore.toolTones().joinToString("、") { "${it.displayName}（${it.summary}）" }
     }
@@ -78,6 +89,29 @@ fun SettingsScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        Section(title = CommercialStrings.text(isEnglish, "吐呐 Pro 会员", "TUNAR Pro")) {
+            val statusLabel = when (entitlement.tier) {
+                EntitlementTier.LIFETIME_PRO -> CommercialStrings.text(isEnglish, "已永久解锁 Pro · 零广告", "Lifetime Pro Unlocked · Ad-Free")
+                EntitlementTier.TRIAL -> CommercialStrings.formatRemainingTrial(entitlement.remainingTrialSeconds, isEnglish)
+                EntitlementTier.FREE -> CommercialStrings.text(isEnglish, "当前为免费版（含克制广告）", "Free Plan (Ad-Supported)")
+            }
+            Text(statusLabel, style = MaterialTheme.typography.bodyMedium)
+            if (entitlement.tier != EntitlementTier.LIFETIME_PRO) {
+                Button(
+                    onClick = { entitlementStore.openUpgrade(null) },
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                ) {
+                    Text(
+                        CommercialStrings.text(
+                            isEnglish,
+                            "升级永久 Pro / 看广告试用 24 小时",
+                            "Upgrade Lifetime Pro / Try 24h via Ad",
+                        ),
+                    )
+                }
+            }
+        }
+
         Section(title = "小工具") {
             Surface(
                 onClick = onOpenTools,
@@ -130,14 +164,24 @@ fun SettingsScreen(
             SimpleDropdown(
                 label = "唱名体系",
                 value = SettingsRepository.solfegeLabel(s.solfege),
-                options = SolfegeSystem.entries.map { SettingsRepository.solfegeLabel(it) },
+                options = SolfegeSystem.entries.map {
+                    if (it == SolfegeSystem.CHINESE && !proUnlocked) {
+                        "${SettingsRepository.solfegeLabel(it)} · PRO"
+                    } else {
+                        SettingsRepository.solfegeLabel(it)
+                    }
+                },
                 enabled = true,
                 onSelect = { label ->
-                    viewModel.setSolfege(
-                        SolfegeSystem.entries.first {
-                            SettingsRepository.solfegeLabel(it) == label
-                        },
-                    )
+                    val clean = label.removeSuffix(" · PRO")
+                    val selected = SolfegeSystem.entries.first {
+                        SettingsRepository.solfegeLabel(it) == clean
+                    }
+                    if (selected == SolfegeSystem.CHINESE && !proUnlocked) {
+                        entitlementStore.openUpgrade(ProFeature.CHINESE_SOLFEGE)
+                    } else {
+                        viewModel.setSolfege(selected)
+                    }
                 },
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -165,17 +209,27 @@ fun SettingsScreen(
                 SimpleDropdown(
                     label = "调式类别",
                     value = SettingsRepository.modeLabel(s.key.mode),
-                    options = ModeKind.entries.map { SettingsRepository.modeLabel(it) },
+                    options = ModeKind.entries.map {
+                        val isPentatonic = it != ModeKind.MAJOR && it != ModeKind.MINOR
+                        if (isPentatonic && !proUnlocked) "${SettingsRepository.modeLabel(it)} · PRO"
+                        else SettingsRepository.modeLabel(it)
+                    },
                     enabled = keyEnabled,
                     onSelect = { label ->
-                        viewModel.setKey(
-                            KeyMode(
-                                tonicPc = s.key.tonicPc,
-                                mode = ModeKind.entries.first {
-                                    SettingsRepository.modeLabel(it) == label
-                                },
-                            ),
-                        )
+                        val clean = label.removeSuffix(" · PRO")
+                        val mode = ModeKind.entries.first {
+                            SettingsRepository.modeLabel(it) == clean
+                        }
+                        if (mode != ModeKind.MAJOR && mode != ModeKind.MINOR && !proUnlocked) {
+                            entitlementStore.openUpgrade(ProFeature.CHINESE_SOLFEGE)
+                        } else {
+                            viewModel.setKey(
+                                KeyMode(
+                                    tonicPc = s.key.tonicPc,
+                                    mode = mode,
+                                ),
+                            )
+                        }
                     },
                     modifier = Modifier.weight(1f),
                 )
@@ -183,7 +237,16 @@ fun SettingsScreen(
         }
 
         Section(title="输入设置") {
-            com.liuchong.tunar.ui.practice.CaptureInputControls(s.inputPolicy,{viewModel.setInputPolicy(it)})
+            com.liuchong.tunar.ui.practice.CaptureInputControls(
+                s.inputPolicy,
+                { policy ->
+                    if (!proUnlocked) {
+                        entitlementStore.openUpgrade(ProFeature.ADVANCED_INPUT_POLICY)
+                    } else {
+                        viewModel.setInputPolicy(policy)
+                    }
+                },
+            )
         }
 
         // 专业版模式（PRO 角标，与通用面板同源）
@@ -198,14 +261,20 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Switch(
-                    checked = s.proMode,
-                    onCheckedChange = { viewModel.setProMode(it) },
+                    checked = s.proMode && proUnlocked,
+                    onCheckedChange = { enabled ->
+                        if (enabled && !proUnlocked) {
+                            entitlementStore.openUpgrade(ProFeature.MICROTONAL_TEMPERAMENT)
+                        } else {
+                            viewModel.setProMode(enabled)
+                        }
+                    },
                 )
             }
         }
 
         // 律制（PRO 开启时可见）
-        if (s.proMode) {
+        if (s.proMode && proUnlocked) {
             Section(title = "律制") {
                 SimpleDropdown(
                     label = "平均律",
@@ -238,6 +307,24 @@ fun SettingsScreen(
             }
         }
 
+        // 语言 / Language
+        Section(title = CommercialStrings.text(isEnglish, "语言 / Language", "Language / 语言")) {
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                AppLanguage.entries.forEachIndexed { i, lang ->
+                    SegmentedButton(
+                        selected = s.language == lang,
+                        onClick = { viewModel.setLanguage(lang) },
+                        shape = SegmentedButtonDefaults.itemShape(
+                            index = i,
+                            count = AppLanguage.entries.size,
+                        ),
+                    ) {
+                        Text(CommercialStrings.languageLabel(lang, isEnglish))
+                    }
+                }
+            }
+        }
+
         // 主题
         Section(title = "主题") {
             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
@@ -254,6 +341,19 @@ fun SettingsScreen(
                     }
                 }
             }
+        }
+
+        // 隐私与合规说明
+        Section(title = CommercialStrings.text(isEnglish, "隐私与声学说明", "Privacy & Compliance")) {
+            Text(
+                text = CommercialStrings.text(
+                    isEnglish,
+                    "麦克风音频仅在本地设备内存实时分析，不保存或上传原始录音文件。工具音仅提供固定频率声学测试参考。",
+                    "Microphone audio is analyzed strictly in real-time on device; raw recordings are never stored or uploaded. Tool tones are acoustic test references only.",
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

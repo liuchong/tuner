@@ -34,6 +34,8 @@ import uniffi.tunar_core.ModeKind
 fun KeySelectorPanel(
     currentKey: KeyMode,
     onSelect: (KeyMode) -> Unit,
+    chineseModesUnlocked: Boolean = true,
+    onRequireChinesePro: () -> Unit = {},
 ) {
     val colors = LocalLumenColors.current
     Column(modifier = Modifier.padding(TunarSpacing.lg)) {
@@ -94,10 +96,20 @@ fun KeySelectorPanel(
             horizontalArrangement = Arrangement.spacedBy(TunarSpacing.sm),
         ) {
             modeOrder.forEach { mode ->
+                val isPentatonic = mode != ModeKind.MAJOR && mode != ModeKind.MINOR
+                val locked = isPentatonic && !chineseModesUnlocked
                 FilterChip(
                     selected = mode == currentKey.mode,
-                    onClick = { onSelect(KeyMode(currentKey.tonicPc, mode)) },
-                    label = { Text(SettingsRepository.modeLabel(mode)) },
+                    onClick = {
+                        if (locked) onRequireChinesePro()
+                        else onSelect(KeyMode(currentKey.tonicPc, mode))
+                    },
+                    label = {
+                        Text(
+                            if (locked) "${SettingsRepository.modeLabel(mode)} · PRO"
+                            else SettingsRepository.modeLabel(mode),
+                        )
+                    },
                 )
             }
         }

@@ -34,13 +34,25 @@ fun inputReasonLabel(reason:InputReason):String=when(reason){
 @Composable
 fun CaptureInputControls(policy:InputPolicy,onPolicy:(InputPolicy)->Unit,onCalibrationStart:()->Unit={}){
     val context=LocalContext.current
+    val entitlement = remember(context) { com.liuchong.tunar.commercial.EntitlementStore.shared(context.applicationContext) }
     val status by CaptureHub.inputStatus.collectAsStateWithLifecycle()
     var owns by remember{mutableStateOf(false)}
     var permissionError by remember{mutableStateOf(false)}
     fun begin(){permissionError=false;onPolicy(policy.copy(gateMode=GateMode.AUTO));onCalibrationStart();owns=true;CaptureHub.beginCalibration()}
     val permission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){granted->if(granted)begin()else permissionError=true}
     DisposableEffect(Unit){onDispose{if(owns)CaptureHub.endCalibrationCapture()}}
-    InputControls(policy,status,onPolicy,{
+    InputControls(policy,status,{ next ->
+        val isAdvanced = next != initialInputPolicy() && (
+            next.gateMode != GateMode.AUTO ||
+                next.manualOpenDbfs != policy.manualOpenDbfs ||
+                next.manualHysteresisDb != policy.manualHysteresisDb
+            )
+        if (isAdvanced && !entitlement.requireOrPrompt(uniffi.tunar_core.ProFeature.ADVANCED_INPUT_POLICY)) {
+            return@InputControls
+        }
+        onPolicy(next)
+    },{
+        if (!entitlement.requireOrPrompt(uniffi.tunar_core.ProFeature.ADVANCED_INPUT_POLICY)) return@InputControls
         if(ContextCompat.checkSelfPermission(context,Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)begin()else permission.launch(Manifest.permission.RECORD_AUDIO)
     },CaptureHub::confirmCalibration,CaptureHub::cancelCalibration)
     if(permissionError)Text("请允许麦克风访问，已有记录仍可查看",color=MaterialTheme.colorScheme.error)

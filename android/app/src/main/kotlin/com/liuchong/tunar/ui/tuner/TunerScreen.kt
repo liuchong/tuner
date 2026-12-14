@@ -65,6 +65,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.liuchong.tunar.audio.CaptureHub
 import com.liuchong.tunar.audio.AudioTrackReferenceTonePlayer
+import com.liuchong.tunar.commercial.EntitlementStore
 import com.liuchong.tunar.corebinding.TunarCore
 import com.liuchong.tunar.data.DataStoreSettingsRepository
 import com.liuchong.tunar.data.SettingsRepository
@@ -81,6 +82,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.abs
+import uniffi.tunar_core.IntervalRatioSet
+import uniffi.tunar_core.ProFeature
+import uniffi.tunar_core.ReferenceTimbre
 import uniffi.tunar_core.SignalState
 import uniffi.tunar_core.SolfegeSystem
 
@@ -137,6 +141,10 @@ fun TunerScreen(
         },
     )
     val settings by settingsVm.settings.collectAsStateWithLifecycle()
+    val entitlementStore = remember(appContext) { EntitlementStore.shared(appContext) }
+    val entitlementState by entitlementStore.state.collectAsStateWithLifecycle()
+    val proMicrotonalUnlocked = entitlementState.tier != uniffi.tunar_core.EntitlementTier.FREE
+    val effectiveProMode = settings.proMode && proMicrotonalUnlocked
     val forkVm: TuningForkViewModel = viewModel(
         key = "tuning-fork",
         initializer = {
@@ -144,6 +152,7 @@ fun TunerScreen(
                 stream = CaptureHub,
                 toneProvider = TunarCore::referenceTones,
                 player = AudioTrackReferenceTonePlayer(appContext),
+                referenceCore = TunarCore,
             )
         },
     )
@@ -233,8 +242,12 @@ fun TunerScreen(
                         )
                         Spacer(modifier = Modifier.weight(1f))
                         ProBadge(
-                            enabled = settings.proMode,
-                            onClick = { settingsVm.setProMode(!settings.proMode) },
+                            enabled = effectiveProMode,
+                            onClick = {
+                                entitlementStore.requireOrPrompt(ProFeature.MICROTONAL_TEMPERAMENT) {
+                                    settingsVm.setProMode(!settings.proMode)
+                                }
+                            },
                         )
                     }
 
@@ -324,7 +337,7 @@ fun TunerScreen(
                             ] + " " + SettingsRepository.modeLabel(settings.key.mode),
                         )
                         // PRO：律制胶囊（开启时出现）
-                        if (settings.proMode) {
+                        if (effectiveProMode) {
                             Spacer(modifier = Modifier.width(TunarSpacing.sm))
                             SelectorCapsule(
                                 text = "${settings.temperament}-TET ▾",
@@ -366,7 +379,7 @@ fun TunerScreen(
                             } ?: "清晰度 —",
                             colors.inkSecondary,
                         )
-                        if (settings.proMode && reading != null) {
+                        if (effectiveProMode && reading != null) {
                             Spacer(modifier = Modifier.width(TunarSpacing.sm))
                             DataCapsule(
                                 String.format(
@@ -503,14 +516,24 @@ fun TunerScreen(
                                         openPanel = null
                                     }
                                 },
+                                chineseModesUnlocked = proMicrotonalUnlocked,
+                                onRequireChinesePro = {
+                                    openPanel = null
+                                    entitlementStore.openUpgrade(ProFeature.CHINESE_SOLFEGE)
+                                },
                             )
                             PanelKind.TEMPERAMENT -> TemperamentSelectorPanel(
                                 current = settings.temperament,
                                 onSelect = { n ->
-                                    settingsVm.setTemperament(n)
-                                    scope.launch {
-                                        delay(200)
+                                    if (n != 12 && !proMicrotonalUnlocked) {
                                         openPanel = null
+                                        entitlementStore.openUpgrade(ProFeature.MICROTONAL_TEMPERAMENT)
+                                    } else {
+                                        settingsVm.setTemperament(n)
+                                        scope.launch {
+                                            delay(200)
+                                            openPanel = null
+                                        }
                                     }
                                 },
                             )
@@ -523,63 +546,188 @@ fun TunerScreen(
         if (forkState.isOpen) {
             ModalBottomSheet(onDismissRequest = forkVm::close) {
                 val colors = LocalLumenColors.current
+                val refProUnlocked = entitlementStore.isUnlocked(ProFeature.REFERENCE_TONE_PRO)
+                var showIntervals by remember { mutableStateOf(false) }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp),
                 ) {
-                    Text(
-                        "固定音高 · ${forkState.tones.firstOrNull()?.temperament ?: settings.temperament}-TET",
-                        style = TunarTypography.readoutSolfege,
-                        color = colors.inkPrimary,
-                    )
-                    Text(
-                        "点击试听；再次点击停止。麦克风与指针保持工作。",
-                        style = TunarTypography.caption,
-                        color = colors.inkSecondary,
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    LazyColumn(modifier = Modifier.height(420.dp)) {
-                        items(forkState.tones, key = { it.stepFromA4 }) { tone ->
-                            val selected = forkState.selectedStep == tone.stepFromA4
-                            val playing = forkState.playingStep == tone.stepFromA4
-                            Surface(
-                                onClick = { forkVm.toggle(tone) },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(56.dp),
-                                shape = RoundedCornerShape(16.dp),
-                                color = if (selected) {
-                                    colors.accent.copy(alpha = 0.16f)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "固定音高 · ${forkState.tones.firstOrNull()?.temperament ?: settings.temperament}-TET",
+                                style = TunarTypography.readoutSolfege,
+                                color = colors.inkPrimary,
+                            )
+                            Text(
+                                "点击试听；再次点击停止。麦克风与指针保持工作。",
+                                style = TunarTypography.caption,
+                                color = colors.inkSecondary,
+                            )
+                        }
+                        androidx.compose.material3.FilterChip(
+                            selected = showIntervals,
+                            onClick = {
+                                if (!showIntervals && !refProUnlocked) {
+                                    entitlementStore.openUpgrade(ProFeature.REFERENCE_TONE_PRO)
                                 } else {
-                                    Color.Transparent
-                                },
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 16.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
+                                    showIntervals = !showIntervals
+                                }
+                            },
+                            label = {
+                                Text(if (refProUnlocked) "音程比例" else "音程比例 · PRO")
+                            },
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        androidx.compose.material3.FilterChip(
+                            selected = forkState.timbre == ReferenceTimbre.PURE_SINE,
+                            onClick = { forkVm.setTimbre(ReferenceTimbre.PURE_SINE) },
+                            label = { Text("纯正弦") },
+                        )
+                        androidx.compose.material3.FilterChip(
+                            selected = forkState.timbre == ReferenceTimbre.WARM_HARMONIC,
+                            onClick = {
+                                entitlementStore.requireOrPrompt(ProFeature.REFERENCE_TONE_PRO) {
+                                    forkVm.setTimbre(ReferenceTimbre.WARM_HARMONIC)
+                                }
+                            },
+                            label = { Text(if (refProUnlocked) "柔和泛音" else "柔和泛音 · PRO") },
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "音量 ${ (forkState.volume * 100).toInt() }%",
+                            style = TunarTypography.caption,
+                            color = colors.inkSecondary,
+                            modifier = Modifier.width(68.dp),
+                        )
+                        androidx.compose.material3.Slider(
+                            value = forkState.volume,
+                            onValueChange = { v ->
+                                if (refProUnlocked) {
+                                    forkVm.setVolume(v)
+                                } else {
+                                    entitlementStore.openUpgrade(ProFeature.REFERENCE_TONE_PRO)
+                                }
+                            },
+                            valueRange = 0.10f..1.0f,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    if (showIntervals && refProUnlocked) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            androidx.compose.material3.FilterChip(
+                                selected = forkState.ratioSet == IntervalRatioSet.JUST_INTONATION,
+                                onClick = { forkVm.setIntervalRatioSet(IntervalRatioSet.JUST_INTONATION) },
+                                label = { Text("纯律") },
+                            )
+                            androidx.compose.material3.FilterChip(
+                                selected = forkState.ratioSet == IntervalRatioSet.PYTHAGOREAN_PENTATONIC,
+                                onClick = { forkVm.setIntervalRatioSet(IntervalRatioSet.PYTHAGOREAN_PENTATONIC) },
+                                label = { Text("三分损益五声") },
+                            )
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        LazyColumn(modifier = Modifier.height(340.dp)) {
+                            items(forkState.intervals, key = { it.id }) { interval ->
+                                val playing = forkState.playingIntervalId == interval.id
+                                Surface(
+                                    onClick = { forkVm.playInterval(interval) },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(58.dp),
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = if (playing) colors.accent.copy(alpha = 0.16f) else Color.Transparent,
                                 ) {
-                                    Text(
-                                        tone.noteName.replace("#", "♯"),
-                                        modifier = Modifier.width(72.dp),
-                                        style = TunarTypography.label,
-                                        color = if (selected) colors.accent else colors.inkPrimary,
-                                    )
-                                    Text(
-                                        String.format(
-                                            Locale.US,
-                                            "%.1f Hz",
-                                            tone.frequencyHz,
-                                        ),
-                                        modifier = Modifier.weight(1f),
-                                        style = TunarTypography.readoutValue,
-                                        color = colors.inkSecondary,
-                                    )
-                                    Text(
-                                        if (playing) "停止" else if (selected) "继续" else "播放",
-                                        style = TunarTypography.caption,
-                                        color = if (selected) colors.accent else colors.inkSecondary,
-                                    )
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 16.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                "${interval.labelZh} (${interval.ratioLabel})",
+                                                style = TunarTypography.label,
+                                                color = if (playing) colors.accent else colors.inkPrimary,
+                                            )
+                                            Text(
+                                                String.format(
+                                                    Locale.US,
+                                                    "%s · %.2f Hz · 距12-TET %+.1fc",
+                                                    interval.nearestNoteName.replace("#", "♯"),
+                                                    interval.frequencyHz,
+                                                    interval.centsVs12tet,
+                                                ),
+                                                style = TunarTypography.caption,
+                                                color = colors.inkSecondary,
+                                            )
+                                        }
+                                        Text(
+                                            if (playing) "停止" else "试听",
+                                            style = TunarTypography.caption,
+                                            color = if (playing) colors.accent else colors.inkSecondary,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        Spacer(Modifier.height(8.dp))
+                        LazyColumn(modifier = Modifier.height(340.dp)) {
+                            items(forkState.tones, key = { it.stepFromA4 }) { tone ->
+                                val selected = forkState.selectedStep == tone.stepFromA4
+                                val playing = forkState.playingStep == tone.stepFromA4
+                                Surface(
+                                    onClick = { forkVm.toggle(tone) },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(56.dp),
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = if (selected) {
+                                        colors.accent.copy(alpha = 0.16f)
+                                    } else {
+                                        Color.Transparent
+                                    },
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 16.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            tone.noteName.replace("#", "♯"),
+                                            modifier = Modifier.width(72.dp),
+                                            style = TunarTypography.label,
+                                            color = if (selected) colors.accent else colors.inkPrimary,
+                                        )
+                                        Text(
+                                            String.format(
+                                                Locale.US,
+                                                "%.1f Hz",
+                                                tone.frequencyHz,
+                                            ),
+                                            modifier = Modifier.weight(1f),
+                                            style = TunarTypography.readoutValue,
+                                            color = colors.inkSecondary,
+                                        )
+                                        Text(
+                                            if (playing) "停止" else if (selected) "继续" else "播放",
+                                            style = TunarTypography.caption,
+                                            color = if (selected) colors.accent else colors.inkSecondary,
+                                        )
+                                    }
                                 }
                             }
                         }

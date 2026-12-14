@@ -1,5 +1,6 @@
 package com.liuchong.tunar.ui.metronome
 
+import android.content.Context
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -8,8 +9,10 @@ import com.liuchong.tunar.audio.MetronomePlayer
 import com.liuchong.tunar.audio.TickEvent
 import com.liuchong.tunar.corebinding.MetronomeEngine
 import com.liuchong.tunar.corebinding.MetronomeEngineFactory
+import com.liuchong.tunar.corebinding.MetronomePresetCoreApi
 import com.liuchong.tunar.corebinding.TickSoundKind
 import com.liuchong.tunar.corebinding.TickSounds
+import java.util.UUID
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -17,7 +20,25 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import uniffi.tunar_core.MetronomeConfig
+import uniffi.tunar_core.MetronomePreset
+import uniffi.tunar_core.MetronomePresetException
 import uniffi.tunar_core.TickAccent
+
+/** 节拍器预设本地持久化抽象。 */
+interface MetronomePresetPersistence {
+    fun loadJson(): String?
+    fun saveJson(json: String)
+}
+
+class SharedPreferencesMetronomePresetPersistence(
+    context: Context,
+) : MetronomePresetPersistence {
+    private val prefs = context.applicationContext.getSharedPreferences("metronome_presets", Context.MODE_PRIVATE)
+    override fun loadJson(): String? = prefs.getString("presets_json", null)
+    override fun saveJson(json: String) {
+        prefs.edit().putString("presets_json", json).apply()
+    }
+}
 
 /** 节拍器面板 UI 状态。 */
 data class MetronomeUiState(
@@ -31,6 +52,9 @@ data class MetronomeUiState(
     /** 当前闪拍（-1 = 无）；flashSeq 用于触发一次性动画。 */
     val currentBeat: Int = -1,
     val flashSeq: Long = 0L,
+    val presets: List<MetronomePreset> = emptyList(),
+    val activePresetId: String? = null,
+    val presetError: String? = null,
 )
 
 /** 默认重音型：首拍重拍，其余弱拍。 */
@@ -45,7 +69,7 @@ val COMMON_TIME_SIGNATURES: List<Pair<Int, Int>> = listOf(
 
 /**
  * 节拍器面板 ViewModel。节奏调度全在 Rust core 引擎；
- * 本类只做参数映射、选择状态与闪拍事件转发。
+ * 本类只做参数映射、选择状态、自定义预设管理与闪拍事件转发。
  */
 class MetronomeViewModel(
     private val engineFactory: MetronomeEngineFactory,
@@ -53,6 +77,8 @@ class MetronomeViewModel(
     private val sounds: Map<TickSoundKind, List<Float>>,
     private val savedState: SavedStateHandle,
     private val clock: () -> Long = { android.os.SystemClock.uptimeMillis() },
+    private val presetCore: MetronomePresetCoreApi? = null,
+    private val presetPersistence: MetronomePresetPersistence? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(restoreState())
@@ -66,6 +92,7 @@ class MetronomeViewModel(
         engine = engineFactory.create(currentConfig()).also { e ->
             applySounds(e, _uiState.value.accentSound, _uiState.value.normalSound)
         }
+        loadPresets()
         // 闪拍事件：按独立协程延时到呈现时刻，不阻塞后续拍点且停止后不误闪
         viewModelScope.launch {
             player.ticks.collect { ev: TickEvent? ->
@@ -103,6 +130,129 @@ class MetronomeViewModel(
     private fun restoreSound(key: String, fallback: TickSoundKind): TickSoundKind {
         val savedName = savedState.get<String>(key) ?: return fallback
         return TickSoundKind.entries.firstOrNull { it.name == savedName } ?: fallback
+    }
+
+    private fun loadPresets() {
+        val core = presetCore ?: return
+        val raw = presetPersistence?.loadJson()
+        val loaded = if (!raw.isNullOrBlank()) {
+            runCatching { core.decodePresetsJson(raw) }.getOrElse { core.defaultPresets() }
+        } else {
+            core.defaultPresets()
+        }
+        _uiState.update { it.copy(presets = loaded) }
+    }
+
+    fun clearPresetError() {
+        _uiState.update { it.copy(presetError = null) }
+    }
+
+    fun applyPreset(preset: MetronomePreset) {
+        val s = preset
+        val accents = if (s.accents.size == s.beatsPerBar.toInt()) {
+            s.accents
+        } else {
+            defaultAccents(s.beatsPerBar.toInt())
+        }
+        val accentSound = soundFromId(s.accentSoundId, TickSoundKind.BELL)
+        val normalSound = soundFromId(s.normalSoundId, TickSoundKind.CLICK)
+        val clampedBpm = s.bpm.coerceIn(BPM_MIN, BPM_MAX)
+        val beats = s.beatsPerBar.toInt()
+        val unit = s.beatUnit.toInt()
+
+        savedState[KEY_BPM] = clampedBpm
+        savedState[KEY_BEATS] = beats
+        savedState[KEY_UNIT] = unit
+        savedState[KEY_ACCENTS] = accents.map { it.name }.toTypedArray()
+        savedState[KEY_ACCENT_SOUND] = accentSound.name
+        savedState[KEY_NORMAL_SOUND] = normalSound.name
+
+        _uiState.update {
+            it.copy(
+                bpm = clampedBpm,
+                beatsPerBar = beats,
+                beatUnit = unit,
+                accents = accents,
+                accentSound = accentSound,
+                normalSound = normalSound,
+                activePresetId = s.id,
+                presetError = null,
+            )
+        }
+        engine?.setBpm(clampedBpm)
+        engine?.setTimeSignature(beats, unit)
+        engine?.setAccents(accents)
+        engine?.let { applySounds(it, accentSound, normalSound) }
+    }
+
+    fun saveCurrentAsPreset(name: String, id: String = UUID.randomUUID().toString()): Boolean {
+        val core = presetCore ?: return false
+        val s = _uiState.value
+        return try {
+            val candidate = core.validatePreset(
+                MetronomePreset(
+                    id = id,
+                    name = name,
+                    bpm = s.bpm,
+                    beatsPerBar = s.beatsPerBar.toUByte(),
+                    beatUnit = s.beatUnit.toUByte(),
+                    accents = s.accents,
+                    accentSoundId = s.accentSound.name.lowercase(),
+                    normalSoundId = s.normalSound.name.lowercase(),
+                ),
+            )
+            val updated = s.presets + candidate
+            val json = core.encodePresetsJson(updated)
+            presetPersistence?.saveJson(json)
+            _uiState.update {
+                it.copy(presets = updated, activePresetId = candidate.id, presetError = null)
+            }
+            true
+        } catch (e: MetronomePresetException) {
+            _uiState.update { it.copy(presetError = e.message ?: "无法保存预设") }
+            false
+        }
+    }
+
+    fun renamePreset(id: String, newName: String): Boolean {
+        val core = presetCore ?: return false
+        val s = _uiState.value
+        val idx = s.presets.indexOfFirst { it.id == id }
+        if (idx < 0) return false
+        return try {
+            val validated = core.validatePreset(s.presets[idx].copy(name = newName))
+            val updated = s.presets.toMutableList().apply { set(idx, validated) }
+            val json = core.encodePresetsJson(updated)
+            presetPersistence?.saveJson(json)
+            _uiState.update { it.copy(presets = updated, presetError = null) }
+            true
+        } catch (e: MetronomePresetException) {
+            _uiState.update { it.copy(presetError = e.message ?: "无法重命名预设") }
+            false
+        }
+    }
+
+    fun deletePreset(id: String) {
+        val core = presetCore ?: return
+        val s = _uiState.value
+        val updated = s.presets.filterNot { it.id == id }
+        runCatching { core.encodePresetsJson(updated) }.onSuccess { json ->
+            presetPersistence?.saveJson(json)
+            _uiState.update {
+                it.copy(
+                    presets = updated,
+                    activePresetId = if (it.activePresetId == id) null else it.activePresetId,
+                    presetError = null,
+                )
+            }
+        }
+    }
+
+    private fun soundFromId(raw: String, fallback: TickSoundKind): TickSoundKind {
+        val normalized = raw.trim().lowercase().replace("_", "").replace("-", "")
+        return TickSoundKind.entries.firstOrNull {
+            it.name.lowercase().replace("_", "") == normalized
+        } ?: fallback
     }
 
     private fun currentConfig() = _uiState.value.let {

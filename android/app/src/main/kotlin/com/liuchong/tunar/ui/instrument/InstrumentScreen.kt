@@ -68,6 +68,7 @@ import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.liuchong.tunar.audio.AudioTrackInstrumentTonePlayer
 import com.liuchong.tunar.audio.CaptureHub
+import com.liuchong.tunar.commercial.EntitlementStore
 import com.liuchong.tunar.corebinding.TunarCore
 import com.liuchong.tunar.ui.common.AudioPermissionGate
 import com.liuchong.tunar.ui.common.AuroraBackground
@@ -76,7 +77,9 @@ import com.liuchong.tunar.ui.theme.LumenColors
 import com.liuchong.tunar.ui.theme.TunarTypography
 import com.liuchong.tunar.ui.theme.tuneColor
 import com.liuchong.tunar.ui.tuner.TunerDial
+import uniffi.tunar_core.EntitlementTier
 import uniffi.tunar_core.InstrumentKind
+import uniffi.tunar_core.ProFeature
 import java.util.Locale
 
 /** 乐器面板（spec-ui §2）：乐器切换条 + 型号控件 + 乐器图示 + 目标读数与表盘成组。 */
@@ -215,13 +218,47 @@ private fun InstrumentSwitcher(state: InstrumentUiState, onSelect: (String) -> U
 
 @Composable
 private fun ControlRow(state: InstrumentUiState, vm: InstrumentViewModel) {
+    val context = LocalContext.current.applicationContext
+    val entitlementStore = remember(context) { EntitlementStore.shared(context) }
+    val entitlement by entitlementStore.state.collectAsStateWithLifecycle()
+    val windUnlocked = entitlement.tier != EntitlementTier.FREE
+    val tuningUnlocked = entitlement.tier != EntitlementTier.FREE
+
     if (state.kind == InstrumentKind.WIND) {
+        fun resolveWindVariantIdForKey(keyName: String): String? {
+            val candidates = state.windVariants.filter { it.keyName == keyName }
+            return (
+                candidates.firstOrNull { it.holeSystemName == state.holeSystem }
+                    ?: candidates.firstOrNull { it.holeCount.toInt() == 8 }
+                    ?: candidates.firstOrNull()
+                )?.id
+        }
+
+        fun resolveWindVariantIdForSystem(systemName: String): String? =
+            state.windVariants.firstOrNull {
+                it.keyName == state.keyName && it.holeSystemName == systemName
+            }?.id
+
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             PillDropdown(
                 value = state.keyName,
                 selectedId = state.keyName,
-                options = state.keyNames.map { it to it },
-                onSelect = vm::selectWindKey,
+                options = state.keyNames.map { keyName ->
+                    val targetId = resolveWindVariantIdForKey(keyName)
+                    val locked = !windUnlocked && targetId != null &&
+                        entitlementStore.isWindVariantPro(state.instrumentId, targetId)
+                    keyName to (if (locked) "$keyName · PRO" else keyName)
+                },
+                onSelect = { keyName ->
+                    val targetId = resolveWindVariantIdForKey(keyName)
+                    val isPro = targetId != null &&
+                        entitlementStore.isWindVariantPro(state.instrumentId, targetId)
+                    if (isPro && !windUnlocked) {
+                        entitlementStore.openUpgrade(ProFeature.WIND_FULL_LIBRARY)
+                    } else {
+                        vm.selectWindKey(keyName)
+                    }
+                },
                 accessibilityLabel = "${state.windFigure.displayName}型号，${state.keyName}",
             )
             Spacer(modifier = Modifier.weight(1f))
@@ -229,8 +266,22 @@ private fun ControlRow(state: InstrumentUiState, vm: InstrumentViewModel) {
                 LumenSegmented(
                     options = state.holeSystems,
                     selected = state.holeSystem,
-                    title = { it },
-                    onSelect = vm::selectHoleSystem,
+                    title = { system ->
+                        val targetId = resolveWindVariantIdForSystem(system)
+                        val locked = !windUnlocked && targetId != null &&
+                            entitlementStore.isWindVariantPro(state.instrumentId, targetId)
+                        if (locked) "$system · PRO" else system
+                    },
+                    onSelect = { system ->
+                        val targetId = resolveWindVariantIdForSystem(system)
+                        val isPro = targetId != null &&
+                            entitlementStore.isWindVariantPro(state.instrumentId, targetId)
+                        if (isPro && !windUnlocked) {
+                            entitlementStore.openUpgrade(ProFeature.WIND_FULL_LIBRARY)
+                        } else {
+                            vm.selectHoleSystem(system)
+                        }
+                    },
                 )
             }
         }
@@ -242,8 +293,18 @@ private fun ControlRow(state: InstrumentUiState, vm: InstrumentViewModel) {
             PillDropdown(
                 value = state.tuningName,
                 selectedId = state.tuningId,
-                options = state.tunings.map { it.id to it.displayName },
-                onSelect = vm::selectTuning,
+                options = state.tunings.map { tuning ->
+                    val isPro = entitlementStore.isStringTuningPro(state.instrumentId, tuning.id)
+                    val label = if (isPro && !tuningUnlocked) "${tuning.displayName} · PRO" else tuning.displayName
+                    tuning.id to label
+                },
+                onSelect = { tuningId ->
+                    if (entitlementStore.isStringTuningPro(state.instrumentId, tuningId) && !tuningUnlocked) {
+                        entitlementStore.openUpgrade(ProFeature.ALTERNATE_STRING_TUNINGS)
+                    } else {
+                        vm.selectTuning(tuningId)
+                    }
+                },
                 accessibilityLabel = "定弦，${state.tuningName}",
             )
         }

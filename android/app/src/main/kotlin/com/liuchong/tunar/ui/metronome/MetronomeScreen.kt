@@ -27,6 +27,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenuItem
@@ -34,6 +35,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
@@ -41,6 +43,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
@@ -63,28 +66,43 @@ import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.liuchong.tunar.audio.AudioTrackMetronomePlayer
 import com.liuchong.tunar.audio.MetronomeService
-import com.liuchong.tunar.ui.common.AuroraBackground
+import com.liuchong.tunar.commercial.EntitlementStore
 import com.liuchong.tunar.corebinding.TickSoundKind
 import com.liuchong.tunar.corebinding.TickSounds
+import com.liuchong.tunar.corebinding.TunarCore
 import com.liuchong.tunar.corebinding.uniffiMetronomeFactory
+import com.liuchong.tunar.ui.common.AuroraBackground
 import com.liuchong.tunar.ui.theme.LocalLumenColors
 import com.liuchong.tunar.ui.theme.TunarTypography
+import uniffi.tunar_core.EntitlementTier
+import uniffi.tunar_core.ProFeature
 import uniffi.tunar_core.TickAccent
 
 /** 节拍器面板（spec-ui §3）。 */
 @Composable
 fun MetronomeScreen(
-    viewModel: MetronomeViewModel = viewModel(initializer = {
-        MetronomeViewModel(
-            engineFactory = uniffiMetronomeFactory,
-            player = AudioTrackMetronomePlayer(),
-            sounds = TickSounds.buildAll(),
-            savedState = createSavedStateHandle(),
-        )
-    }),
+    viewModel: MetronomeViewModel = run {
+        val appContext = LocalContext.current.applicationContext
+        viewModel(initializer = {
+            MetronomeViewModel(
+                engineFactory = uniffiMetronomeFactory,
+                player = AudioTrackMetronomePlayer(),
+                sounds = TickSounds.buildAll(),
+                savedState = createSavedStateHandle(),
+                presetCore = TunarCore,
+                presetPersistence = SharedPreferencesMetronomePresetPersistence(appContext),
+            )
+        })
+    },
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val appContext = context.applicationContext
+    val entitlementStore = remember(appContext) { EntitlementStore.shared(appContext) }
+    val entitlement by entitlementStore.state.collectAsStateWithLifecycle()
+    val soundsUnlocked = entitlement.tier != EntitlementTier.FREE
+    val presetsUnlocked = entitlement.tier != EntitlementTier.FREE
+    var showPresetManager by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.playing) { if (!state.playing) MetronomeService.stop(context) }
     LaunchedEffect(state.playing, state.bpm) {
@@ -125,6 +143,36 @@ fun MetronomeScreen(
             .padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        // 预设快捷栏与管理入口
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                state.presets.forEach { preset ->
+                    FilterChip(
+                        selected = state.activePresetId == preset.id,
+                        onClick = { viewModel.applyPreset(preset) },
+                        label = { Text("${preset.name} (${preset.bpm.toInt()})") },
+                    )
+                }
+            }
+            OutlinedButton(
+                onClick = {
+                    if (!presetsUnlocked) {
+                        entitlementStore.openUpgrade(ProFeature.METRONOME_PRESETS)
+                    } else {
+                        showPresetManager = true
+                    }
+                },
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            ) { Text(if (presetsUnlocked) "预设" else "预设 · PRO") }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
         // BPM 环 + 垂直拨轮（design-system §6.5）
         var dragAccum by remember { mutableDoubleStateOf(0.0) }
         Box(
@@ -285,6 +333,9 @@ fun MetronomeScreen(
             SoundDropdown(
                 label = "重拍音色",
                 value = state.accentSound,
+                soundsUnlocked = soundsUnlocked,
+                isSoundPro = { entitlementStore.isMetronomeSoundPro(it.name) },
+                onRequirePro = { entitlementStore.openUpgrade(ProFeature.METRONOME_FULL_SOUNDS) },
                 onSelect = viewModel::setAccentSound,
                 modifier = Modifier.weight(1f),
             )
@@ -292,6 +343,9 @@ fun MetronomeScreen(
             SoundDropdown(
                 label = "弱拍音色",
                 value = state.normalSound,
+                soundsUnlocked = soundsUnlocked,
+                isSoundPro = { entitlementStore.isMetronomeSoundPro(it.name) },
+                onRequirePro = { entitlementStore.openUpgrade(ProFeature.METRONOME_FULL_SOUNDS) },
                 onSelect = viewModel::setNormalSound,
                 modifier = Modifier.weight(1f),
             )
@@ -317,6 +371,80 @@ fun MetronomeScreen(
         }
     }
     }
+    if (showPresetManager) {
+        var newName by remember { mutableStateOf("") }
+        var renameId by remember { mutableStateOf<String?>(null) }
+        var renameText by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showPresetManager = false; viewModel.clearPresetError() },
+            title = { Text("节拍器自定义预设 (${state.presets.size}/32)") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = newName,
+                        onValueChange = { newName = it.take(40) },
+                        label = { Text("将当前 ${state.bpm.toInt()} BPM ${state.beatsPerBar}/${state.beatUnit} 存为新预设") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Button(
+                        onClick = {
+                            if (viewModel.saveCurrentAsPreset(newName)) newName = ""
+                        },
+                        enabled = newName.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("保存当前参数为预设") }
+                    state.presetError?.let {
+                        Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Column(
+                        modifier = Modifier.fillMaxWidth().height(200.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        state.presets.forEach { preset ->
+                            if (renameId == preset.id) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    OutlinedTextField(
+                                        value = renameText,
+                                        onValueChange = { renameText = it.take(40) },
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    TextButton(onClick = {
+                                        if (viewModel.renamePreset(preset.id, renameText)) renameId = null
+                                    }) { Text("确定") }
+                                }
+                            } else {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    TextButton(
+                                        onClick = {
+                                            viewModel.applyPreset(preset)
+                                            showPresetManager = false
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                    ) { Text("${preset.name} · ${preset.bpm.toInt()}BPM") }
+                                    TextButton(onClick = {
+                                        renameId = preset.id
+                                        renameText = preset.name
+                                    }) { Text("改名") }
+                                    TextButton(onClick = { viewModel.deletePreset(preset.id) }) { Text("删除") }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showPresetManager = false; viewModel.clearPresetError() }) {
+                    Text("关闭")
+                }
+            },
+        )
+    }
 }
 
 /** 音色下拉。 */
@@ -325,6 +453,9 @@ fun MetronomeScreen(
 private fun SoundDropdown(
     label: String,
     value: TickSoundKind,
+    soundsUnlocked: Boolean = true,
+    isSoundPro: (TickSoundKind) -> Boolean = { false },
+    onRequirePro: () -> Unit = {},
     onSelect: (TickSoundKind) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -346,11 +477,12 @@ private fun SoundDropdown(
         )
         ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             TickSoundKind.entries.forEach { kind ->
+                val locked = isSoundPro(kind) && !soundsUnlocked
                 DropdownMenuItem(
-                    text = { Text(kind.label) },
+                    text = { Text(if (locked) "${kind.label} · PRO" else kind.label) },
                     onClick = {
-                        onSelect(kind)
                         expanded = false
+                        if (locked) onRequirePro() else onSelect(kind)
                     },
                 )
             }

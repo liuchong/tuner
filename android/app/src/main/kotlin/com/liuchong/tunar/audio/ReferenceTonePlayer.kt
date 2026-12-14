@@ -45,6 +45,9 @@ interface ReferenceTonePlayer : AutoCloseable {
     /** 播放或平滑切换到指定固定频率。 */
     fun play(frequencyHz: Double)
 
+    /** 更新抗混叠归一化谐波增益向量（最多 4 项，由 Rust `referenceToneProfile` 提供）。 */
+    fun setHarmonicProfile(gains: List<Float>) = Unit
+
     /** 约 20ms 淡出后停止发声。 */
     fun stop()
 
@@ -146,12 +149,38 @@ class AudioTrackReferenceTonePlayer internal constructor(
     private var requestedFrequencyHz = 0.0
 
     @Volatile
+    private var harmonicG0 = MAX_GAIN
+
+    @Volatile
+    private var harmonicG1 = 0f
+
+    @Volatile
+    private var harmonicG2 = 0f
+
+    @Volatile
+    private var harmonicG3 = 0f
+
+    @Volatile
     private var closed = false
     @Volatile
     private var focusHeld = false
 
     private val lifecycleLock = Any()
     private var thread: Thread? = null
+
+    override fun setHarmonicProfile(gains: List<Float>) {
+        if (gains.isEmpty()) {
+            harmonicG0 = MAX_GAIN
+            harmonicG1 = 0f
+            harmonicG2 = 0f
+            harmonicG3 = 0f
+            return
+        }
+        harmonicG0 = gains.getOrNull(0)?.takeIf { it.isFinite() } ?: 0f
+        harmonicG1 = gains.getOrNull(1)?.takeIf { it.isFinite() } ?: 0f
+        harmonicG2 = gains.getOrNull(2)?.takeIf { it.isFinite() } ?: 0f
+        harmonicG3 = gains.getOrNull(3)?.takeIf { it.isFinite() } ?: 0f
+    }
 
     override fun play(frequencyHz: Double) {
         if (!frequencyHz.isFinite() || frequencyHz <= 0.0 || closed) return
@@ -191,7 +220,7 @@ class AudioTrackReferenceTonePlayer internal constructor(
         val buffer = FloatArray(BUFFER_SAMPLES)
         val fadeStep = 1f / (sampleRate * FADE_SECONDS).toFloat()
         var activeFrequency = 0.0
-        var gain = 0f
+        var env = 0f
         var phase = 0.0
         try {
             output.play()
@@ -199,28 +228,35 @@ class AudioTrackReferenceTonePlayer internal constructor(
                 for (i in buffer.indices) {
                     val requested = requestedFrequencyHz
                     if (requested != activeFrequency) {
-                        if (gain > 0f) {
-                            gain = (gain - fadeStep).coerceAtLeast(0f)
+                        if (env > 0f) {
+                            env = (env - fadeStep).coerceAtLeast(0f)
                         } else {
                             activeFrequency = requested
                             phase = 0.0
                         }
                     } else if (activeFrequency > 0.0) {
-                        gain = (gain + fadeStep).coerceAtMost(MAX_GAIN)
+                        env = (env + fadeStep).coerceAtMost(1f)
                     } else {
-                        gain = 0f
+                        env = 0f
                     }
 
-                    buffer[i] = if (activeFrequency > 0.0 && gain > 0f) {
-                        val sample = sin(phase).toFloat() * gain
+                    buffer[i] = if (activeFrequency > 0.0 && env > 0f) {
+                        val h0 = harmonicG0
+                        val h1 = harmonicG1
+                        val h2 = harmonicG2
+                        val h3 = harmonicG3
+                        var sample = sin(phase).toFloat() * h0
+                        if (h1 > 0f) sample += sin(phase * 2.0).toFloat() * h1
+                        if (h2 > 0f) sample += sin(phase * 3.0).toFloat() * h2
+                        if (h3 > 0f) sample += sin(phase * 4.0).toFloat() * h3
                         phase += 2.0 * PI * activeFrequency / sampleRate
                         if (phase >= 2.0 * PI) phase -= 2.0 * PI
-                        sample
+                        sample * env
                     } else {
                         0f
                     }
                 }
-                if (activeFrequency == 0.0 && gain == 0f && requestedFrequencyHz == 0.0) {
+                if (activeFrequency == 0.0 && env == 0f && requestedFrequencyHz == 0.0) {
                     break
                 }
                 if (output.write(buffer) < 0) {

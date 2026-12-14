@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import androidx.datastore.core.DataStore
+import com.liuchong.tunar.commercial.AppLanguage
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import uniffi.tunar_core.*
@@ -42,6 +43,8 @@ data class AppSettings(
     val proMode: Boolean = false,
     /** 律制（12/19/24/31，PRO 开启时可见可调）。 */
     val temperament: Int = 12,
+    /** 应用语言（系统 / 简体中文 / 英文）。 */
+    val language: AppLanguage = AppLanguage.SYSTEM,
 ) {
     val inputPolicy:InputPolicy get()=InputPolicy(inputGateMode,inputProfile,noiseGateDbfs,inputHysteresis,inputResponse,inputHold)
     /** 转为 core TunarConfig。 */
@@ -70,6 +73,7 @@ interface SettingsRepository {
     suspend fun setHapticsEnabled(enabled: Boolean)
     suspend fun setProMode(enabled: Boolean)
     suspend fun setTemperament(divisions: Int)
+    suspend fun setLanguage(language: AppLanguage) = Unit
 
     companion object {
         const val A4_MIN = 415.0
@@ -131,6 +135,7 @@ class DataStoreSettingsRepository(
         val HAPTICS = booleanPreferencesKey("haptics_enabled")
         val PRO_MODE = booleanPreferencesKey("pro_mode")
         val TEMPERAMENT = intPreferencesKey("temperament")
+        val LANGUAGE = stringPreferencesKey("app_language")
     }
 
     override val settings: Flow<AppSettings> = dataStore.data.map { p ->
@@ -163,6 +168,7 @@ class DataStoreSettingsRepository(
             temperament = (p[Keys.TEMPERAMENT] ?: 12).let {
                 if (it in SettingsRepository.TEMPERAMENT_DIVISIONS) it else 12
             },
+            language = AppLanguage.fromTag(p[Keys.LANGUAGE]),
         )
     }
 
@@ -217,5 +223,9 @@ class DataStoreSettingsRepository(
             it[Keys.TEMPERAMENT] =
                 if (divisions in SettingsRepository.TEMPERAMENT_DIVISIONS) divisions else 12
         }
+    }
+
+    override suspend fun setLanguage(language: AppLanguage) {
+        dataStore.edit { it[Keys.LANGUAGE] = language.tag }
     }
 }

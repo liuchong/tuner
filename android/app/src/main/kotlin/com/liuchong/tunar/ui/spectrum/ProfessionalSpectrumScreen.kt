@@ -40,11 +40,13 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.liuchong.tunar.audio.CaptureHub
+import com.liuchong.tunar.commercial.EntitlementStore
 import com.liuchong.tunar.ui.common.AudioPermissionGate
 import com.liuchong.tunar.ui.theme.LocalLumenColors
 import com.liuchong.tunar.ui.theme.TunarTypography
@@ -58,6 +60,7 @@ import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import uniffi.tunar_core.Partial
+import uniffi.tunar_core.ProFeature
 import uniffi.tunar_core.SignalState
 
 private enum class ProfessionalViewMode {
@@ -94,6 +97,12 @@ fun ProfessionalSpectrumScreen(
     AudioPermissionGate(onGranted = viewModel::startCapture) {
         val state by viewModel.uiState.collectAsStateWithLifecycle()
         val colors = LocalLumenColors.current
+        val context = LocalContext.current
+        val entitlement = remember(context) { EntitlementStore.shared(context.applicationContext) }
+        val entitlementState by entitlement.state.collectAsStateWithLifecycle()
+        val spectrumProUnlocked = remember(entitlementState) {
+            entitlement.isFeatureUnlocked(ProFeature.PROFESSIONAL_SPECTRUM)
+        }
         val liveReading = (state.signal as? TunerSignal.Active)?.reading
         val historyState by historyViewModel.state.collectAsStateWithLifecycle()
         val paused = historyState.isPaused
@@ -262,10 +271,17 @@ fun ProfessionalSpectrumScreen(
                             CompactSelector(
                                 choices = listOf(
                                     SpectrumRange.MUSICAL to "乐音",
-                                    SpectrumRange.WIDE to "全频",
+                                    SpectrumRange.WIDE to if (spectrumProUnlocked) "全频" else "全频 · PRO",
                                 ),
-                                selected = spectrumRange,
-                                onSelected = { spectrumRange = it },
+                                selected = if (spectrumProUnlocked) spectrumRange else SpectrumRange.MUSICAL,
+                                onSelected = { target ->
+                                    if (target == SpectrumRange.WIDE &&
+                                        !entitlement.requireOrPrompt(ProFeature.PROFESSIONAL_SPECTRUM)
+                                    ) {
+                                        return@CompactSelector
+                                    }
+                                    spectrumRange = target
+                                },
                             )
                         }
                         Spacer(Modifier.height(8.dp))
