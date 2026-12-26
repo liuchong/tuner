@@ -29,6 +29,8 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.liuchong.tunar.ui.theme.LumenFieldShape
+import com.liuchong.tunar.BuildConfig
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -343,6 +345,17 @@ fun SettingsScreen(
             }
         }
 
+        Section(title = CommercialStrings.text(isEnglish, "应用版本", "App version")) {
+            val channel = if (BuildConfig.DEBUG) {
+                CommercialStrings.text(isEnglish, " · 测试开发版", " · Development build")
+            } else ""
+            Text(
+                text = BuildConfig.VERSION_NAME + channel,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
         // 隐私与合规说明
         Section(title = CommercialStrings.text(isEnglish, "隐私与声学说明", "Privacy & Compliance")) {
             Text(
@@ -360,13 +373,15 @@ fun SettingsScreen(
 
 @Composable
 private fun Section(title: String, content: @Composable () -> Unit) {
-    Column {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        content()
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+            content()
+        }
     }
 }
 
@@ -387,6 +402,7 @@ private fun SimpleDropdown(
         modifier = modifier,
     ) {
         OutlinedTextField(
+            shape = LumenFieldShape,
             value = value,
             onValueChange = {},
             readOnly = true,

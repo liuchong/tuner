@@ -4,6 +4,13 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+// Treat the clock as a build input, including when configuration caching is enabled.
+abstract class BuildTimestamp : ValueSource<Long, ValueSourceParameters.None> {
+    override fun obtain(): Long = System.currentTimeMillis() / 1000
+}
+
+val baseVersion = "0.0.0"
+
 android {
     namespace = "com.liuchong.tunar"
     compileSdk = 36
@@ -14,10 +21,11 @@ android {
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = 1
-        versionName = "0.1.0"
+        versionName = baseVersion
     }
 
     buildFeatures {
+        buildConfig = true
         compose = true
     }
 
@@ -29,6 +37,16 @@ android {
     kotlin {
         compilerOptions {
             jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+        }
+    }
+}
+
+androidComponents {
+    onVariants(selector().withBuildType("debug")) { variant ->
+        val timestamp = providers.of(BuildTimestamp::class) {}.get()
+        variant.outputs.forEach { output ->
+            output.versionCode.set(Math.toIntExact(timestamp))
+            output.versionName.set("$baseVersion+$timestamp")
         }
     }
 }

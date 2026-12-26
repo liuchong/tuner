@@ -2,6 +2,21 @@ import XCTest
 @testable import Tunar
 
 final class SpectrumHistoryTests: XCTestCase {
+    func testWaterfallUsesSampleClockAndLeavesGaps() {
+        let history = SpectrumHistoryBuffer(binCount: 2, wideBinCount: 2, waveformColumns: 2, waterfallBinCount: 2)
+        let bins: [Float] = [-12, -24]
+        func feed(_ sample: UInt64) {
+            history.acceptAnalysis(spectrumDb: bins, wideSpectrumDb: bins, waveformMin: bins, waveformMax: bins,
+                                   samplePosition: sample, sampleRateHz: 48000, trackingMidi: 69)
+        }
+        feed(0)
+        feed(1024)
+        feed(6750)
+        XCTAssertEqual(history.rowsNewestFirst().map { $0[0] }, [-12, -80, -80, -12])
+        feed(0)
+        XCTAssertEqual(history.rowCount, 1)
+    }
+
     func testDefaultAddsNewestRowEverySecondFrameAndKeeps256Rows() {
         let history = SpectrumHistoryBuffer()
 

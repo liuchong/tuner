@@ -1,11 +1,15 @@
 package com.liuchong.tunar.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+
+val LumenFieldShape = RoundedCornerShape(18.dp)
 
 /** Dark 配色 → Material3 角色映射（token 驱动，design-system §3）。 */
 private val DarkScheme = darkColorScheme(
@@ -20,6 +24,12 @@ private val DarkScheme = darkColorScheme(
     background = LumenDark.bgCanvas,
     onBackground = LumenDark.inkPrimary,
     surface = LumenDark.bgSurface,
+    surfaceContainerLowest = LumenDark.bgCanvas,
+    surfaceContainerLow = LumenDark.bgSurface,
+    surfaceContainer = LumenDark.bgSurface,
+    surfaceContainerHigh = LumenDark.bgSurfaceRaised,
+    surfaceContainerHighest = LumenDark.bgSurfaceRaised,
+    surfaceTint = LumenDark.accent,
     onSurface = LumenDark.inkPrimary,
     surfaceVariant = LumenDark.bgSurfaceRaised,
     onSurfaceVariant = LumenDark.inkSecondary,
@@ -41,6 +51,12 @@ private val LightScheme = lightColorScheme(
     background = LumenLight.bgCanvas,
     onBackground = LumenLight.inkPrimary,
     surface = LumenLight.bgSurface,
+    surfaceContainerLowest = LumenLight.bgCanvas,
+    surfaceContainerLow = LumenLight.bgSurface,
+    surfaceContainer = LumenLight.bgSurface,
+    surfaceContainerHigh = LumenLight.bgSurfaceRaised,
+    surfaceContainerHighest = LumenLight.bgSurfaceRaised,
+    surfaceTint = LumenLight.accent,
     onSurface = LumenLight.inkPrimary,
     surfaceVariant = LumenLight.bgSurfaceRaised,
     onSurfaceVariant = LumenLight.inkSecondary,

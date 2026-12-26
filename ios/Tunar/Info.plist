@@ -17,11 +17,13 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0</string>
+	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
-	<string>1</string>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>调音需要访问麦克风以检测音高</string>
+	<key>TunarBuildClock</key>
+	<string>TUNAR_DAY TUNAR_TIME</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>

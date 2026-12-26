@@ -3,6 +3,8 @@ package com.liuchong.tunar.ui.tuner
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.liuchong.tunar.audio.TunarEventStream
+import com.liuchong.tunar.corebinding.TunarCore
+import com.liuchong.tunar.corebinding.TunarCoreApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -26,6 +28,7 @@ data class TunerReading(
     val temperamentStep: Int,
     /** 律制偏差 cents。 */
     val temperamentCents: Double,
+    val needleCents: Double = centsOff,
 )
 
 /** 信号状态：无信号（请发声）/ 有效读数。 */
@@ -122,6 +125,7 @@ data class TunerUiState(
 class TunerViewModel(
     private val stream: TunarEventStream,
     private val useRawEvents: Boolean = false,
+    private val core: TunarCoreApi = TunarCore,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(TunerUiState())
@@ -138,7 +142,11 @@ class TunerViewModel(
                     val confirmed = frame.signalState == SignalState.TRACKING
                     it.copy(
                         signal = frame.tuner?.let { ev ->
-                            TunerSignal.Active(ev.toReading())
+                            // 保持帧沿用该次测量的数字，不能回退到平滑值。
+                            val held = if (frame.isHeld && frame.samplePosition == it.samplePosition) {
+                                (it.signal as? TunerSignal.Active)?.reading
+                            } else null
+                            TunerSignal.Active(held ?: ev.toReading(frame.measuredFreqHz))
                         } ?: TunerSignal.Listening,
                         spectrumDb = frame.spectrumDb.toFloatArray(),
                         wideSpectrumDb = frame.wideSpectrumDb.toFloatArray(),
@@ -185,10 +193,13 @@ class TunerViewModel(
         releaseCapture()
     }
 
-    private fun TunarEvent.toReading() = TunerReading(
+    private fun TunarEvent.toReading(measured: Double?) = TunerReading(
         noteName = noteName,
-        freqHz = freqHz,
-        centsOff = centsOff,
+        freqHz = measured ?: freqHz,
+        centsOff = measured?.let {
+            core.centsBetween(it, core.midiToFreq(midi, stream.config.value.a4Hz))
+        } ?: centsOff,
+        needleCents = centsOff,
         midi = midi,
         clarity = clarity,
         solfege = solfege,

@@ -186,9 +186,9 @@ fun TunerScreen(
 
         // 指针弹簧（§7：800 / 0.72）
         val animatedCents = remember { Animatable(0f) }
-        LaunchedEffect(reading?.centsOff) {
+        LaunchedEffect(reading?.needleCents) {
             animatedCents.animateTo(
-                targetValue = (reading?.centsOff ?: 0.0).toFloat().coerceIn(-50f, 50f),
+                targetValue = (reading?.needleCents ?: 0.0).toFloat().coerceIn(-50f, 50f),
                 animationSpec = spring(dampingRatio = 0.72f, stiffness = 800f),
             )
         }
@@ -215,7 +215,7 @@ fun TunerScreen(
         }
         val panelSink = panelAnim.value
 
-        AuroraBackground(tuneCents = reading?.let { animatedCents.value }) {
+        AuroraBackground(tuneCents = reading?.centsOff?.toFloat()) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -256,6 +256,7 @@ fun TunerScreen(
                     val dialHeight = (LocalConfiguration.current.screenHeightDp * 0.28f).dp
                     TunerDial(
                         cents = reading?.let { animatedCents.value },
+                        measuredCents = reading?.centsOff?.toFloat(),
                         clarity = reading?.clarity ?: 1f,
                         accessibilityText = reading?.let { accessibilityText(it) }
                             ?: "无信号，请发声",
@@ -279,7 +280,7 @@ fun TunerScreen(
                         } else {
                             TunarTypography.displayNote.copy(fontSize = 44.sp)
                         },
-                        color = reading?.let { tuneColorOf(animatedCents.value, colors) }
+                        color = reading?.let { tuneColorOf(it.centsOff.toFloat(), colors) }
                             ?: colors.inkFaint.copy(alpha = 0.6f),
                         modifier = Modifier
                             .alpha(
@@ -402,7 +403,7 @@ fun TunerScreen(
                     SpectrumBand(
                         spectrumDb = state.displaySpectrumDb,
                         partials = state.displayPartials,
-                        cents = reading?.let { animatedCents.value },
+                        cents = reading?.centsOff?.toFloat(),
                         onClick = onOpenSpectrum,
                         modifier = Modifier.height(
                             (LocalConfiguration.current.screenHeightDp * 0.14f).dp,

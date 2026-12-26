@@ -16,7 +16,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -106,9 +106,9 @@ fun InstrumentScreen(
     AudioPermissionGate(onGranted = viewModel::startCapture) {
         val state by viewModel.uiState.collectAsStateWithLifecycle()
         val animatedCents = remember { Animatable(0f) }
-        LaunchedEffect(state.centsToTarget) {
+        LaunchedEffect(state.needleCents) {
             animatedCents.animateTo(
-                targetValue = (state.centsToTarget ?: 0f).coerceIn(-50f, 50f),
+                targetValue = (state.needleCents ?: 0f).coerceIn(-50f, 50f),
                 animationSpec = spring(dampingRatio = 0.72f, stiffness = 800f),
             )
         }
@@ -117,43 +117,66 @@ fun InstrumentScreen(
             .coerceIn(132f, 220f).dp
 
         AuroraBackground(tuneCents = state.centsToTarget) {
-            Column(
-                modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp).padding(top = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                InstrumentSwitcher(state, viewModel::selectInstrument)
-                ControlRow(state, viewModel)
-                androidx.compose.material3.TextButton(onClick = {
-                    viewModel.stopPreviewTone()
-                    if (state.kind == InstrumentKind.WIND) {
-                        val note = state.notes.firstOrNull { it.fingeringId == state.mainPreviewFingeringId }
-                            ?: state.notes.firstOrNull { it.active } ?: state.notes.firstOrNull()
-                        note?.let { onPractice(it.midi, state.instrumentId, state.variantId, it.fingeringId) }
-                    } else {
-                        val note = state.selectedStringIndex?.let { state.strings.getOrNull(it) }
-                            ?: state.strings.firstOrNull { it.active }
-                            ?: state.strings.firstOrNull()
-                        note?.let { onPractice(it.midi, state.instrumentId, state.tuningId, null) }
-                    }
-                }) { Text("设为目标 · 练音") }
-                Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
-                    FigureArea(state, viewModel)
-                }
+            val meter: @Composable (Dp) -> Unit = { height ->
                 TargetReadout(
                     targetName = readoutTarget(state),
                     placeholder = if (state.kind == InstrumentKind.WIND) "按指法吹奏" else "自动识别",
                     cents = state.centsToTarget,
+                    onPractice = {
+                        viewModel.stopPreviewTone()
+                        if (state.kind == InstrumentKind.WIND) {
+                            val note = state.notes.firstOrNull { it.fingeringId == state.mainPreviewFingeringId }
+                                ?: state.notes.firstOrNull { it.active } ?: state.notes.firstOrNull()
+                            note?.let { onPractice(it.midi, state.instrumentId, state.variantId, it.fingeringId) }
+                        } else {
+                            val note = state.selectedStringIndex?.let { state.strings.getOrNull(it) }
+                                ?: state.strings.firstOrNull { it.active }
+                                ?: state.strings.firstOrNull()
+                            note?.let { onPractice(it.midi, state.instrumentId, state.tuningId, null) }
+                        }
+                    },
                 )
                 TunerDial(
                     cents = state.centsToTarget?.let { animatedCents.value },
+                    measuredCents = state.centsToTarget,
                     accessibilityText = state.targetNoteName?.let { "目标 $it" } ?: "无信号，请发声",
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(dialHeight)
+                        .height(height)
                         .graphicsLayer {
                             alpha = if (state.centsToTarget == null) 1f else 0.35f + 0.65f * state.displayStrength
                         },
                 )
+            }
+            BoxWithConstraints(
+                Modifier.align(Alignment.TopCenter).widthIn(max = 1120.dp).fillMaxSize()
+                    .padding(horizontal = 16.dp).padding(top = 8.dp),
+            ) {
+                val wide = maxWidth >= 760.dp && maxWidth > maxHeight
+                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Box(Modifier.align(Alignment.CenterHorizontally).widthIn(max = 640.dp)) {
+                        InstrumentSwitcher(state, viewModel::selectInstrument)
+                    }
+                    if (wide) {
+                        Row(
+                            Modifier.fillMaxWidth().weight(1f).padding(bottom = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(28.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1.45f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                ControlRow(state, viewModel)
+                                Box(Modifier.fillMaxWidth().weight(1f)) { FigureArea(state, viewModel) }
+                            }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                                meter(220.dp)
+                            }
+                        }
+                    } else {
+                        ControlRow(state, viewModel)
+                        Box(Modifier.fillMaxWidth().weight(1f)) { FigureArea(state, viewModel) }
+                        meter(dialHeight)
+                    }
+                }
             }
         }
     }
@@ -560,9 +583,7 @@ private fun FigureArea(state: InstrumentUiState, vm: InstrumentViewModel) {
                     selectedIndex = state.selectedStringIndex,
                     ink = ink,
                     onSelect = vm::selectString,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(GuqinGeometry.DESIGN.width / GuqinGeometry.DESIGN.height),
+                    modifier = Modifier.fillMaxSize(),
                 )
             }
         }
@@ -726,7 +747,7 @@ private fun StringBadge(item: StringItemUi, tint: androidx.compose.ui.graphics.C
 
 /** 目标读数（与表盘成组）：左侧目标音名，右侧音分偏差；无信号时右侧提示发声。高度固定不跳动。 */
 @Composable
-private fun TargetReadout(targetName: String?, placeholder: String, cents: Float?) {
+private fun TargetReadout(targetName: String?, placeholder: String, cents: Float?, onPractice: () -> Unit) {
     val colors = LocalLumenColors.current
     val color = cents?.let { tuneColor(it) } ?: colors.inkSecondary
     Row(
@@ -752,6 +773,16 @@ private fun TargetReadout(targetName: String?, placeholder: String, cents: Float
                     color = colors.inkSecondary,
                 )
             }
+        }
+        androidx.compose.material3.TextButton(
+            onClick = onPractice,
+            modifier = Modifier.padding(end = 8.dp).semantics { contentDescription = "设为目标并练音" },
+            colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
+                containerColor = colors.accent.copy(alpha = 0.10f),
+                contentColor = colors.accent,
+            ),
+        ) {
+            Text("练音", style = TunarTypography.label)
         }
         if (cents != null) {
             Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(4.dp)) {

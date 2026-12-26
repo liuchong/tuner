@@ -45,6 +45,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import com.liuchong.tunar.ui.theme.LumenFieldShape
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -203,8 +204,7 @@ fun MetronomeScreen(
         // 摆锤（播放时摆动，停止归中）
         Pendulum(
             playing = state.playing,
-            bpm = state.bpm,
-            beatUnit = state.beatUnit,
+            swing = state.swing,
         )
 
         // 滑杆 + 步进 + tap（紧凑内边距，保证窄屏 Slider 有充足拖动空间）
@@ -381,6 +381,7 @@ fun MetronomeScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
+                        shape = LumenFieldShape,
                         value = newName,
                         onValueChange = { newName = it.take(40) },
                         label = { Text("将当前 ${state.bpm.toInt()} BPM ${state.beatsPerBar}/${state.beatUnit} 存为新预设") },
@@ -405,6 +406,7 @@ fun MetronomeScreen(
                             if (renameId == preset.id) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     OutlinedTextField(
+                                        shape = LumenFieldShape,
                                         value = renameText,
                                         onValueChange = { renameText = it.take(40) },
                                         singleLine = true,
@@ -466,6 +468,7 @@ private fun SoundDropdown(
         modifier = modifier,
     ) {
         OutlinedTextField(
+            shape = LumenFieldShape,
             value = value.label,
             onValueChange = {},
             readOnly = true,

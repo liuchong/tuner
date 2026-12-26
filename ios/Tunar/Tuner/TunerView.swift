@@ -87,6 +87,7 @@ struct TunerView: View {
                         // 表盘（顶部固定区域）
                         HaloDial(
                             cents: reading != nil ? animatedCents : nil,
+                            measuredCents: reading.map { Float($0.centsOff) },
                             clarity: reading?.clarity ?? 1
                         )
                         .opacity(reading == nil ? 1 : 0.35 + Double(vm.displayStrength) * 0.65)
@@ -101,7 +102,7 @@ struct TunerView: View {
                             if let name = reading?.noteName, !name.isEmpty {
                                 Text(noteNameText(name))
                                     .font(Lumen.displayNote)
-                                    .foregroundStyle(Lumen.tuneColor(of: animatedCents, palette))
+                                    .foregroundStyle(Lumen.tuneColor(of: Float(reading?.centsOff ?? 0), palette))
                                     .scaleEffect(noteScale)
                                     .opacity((reading?.clarity ?? 1) < 0.6 ? 0.4 : 1)
                             } else {
@@ -294,7 +295,7 @@ struct TunerView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { forkVm.stopForBackground() }
         }
-        .onChange(of: reading?.centsOff) { _, newValue in
+        .onChange(of: reading?.needleCents) { _, newValue in
             withAnimation(.easeOut(duration: NeedlePresentation.followDuration)) {
                 animatedCents = NeedlePresentation.clampedCents(Float(newValue ?? 0))
             }

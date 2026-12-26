@@ -408,7 +408,9 @@ final class InstrumentViewModelTests: XCTestCase {
         XCTAssertGreaterThan(player.stopCount, stopsBeforeUnpin)
 
         vm.setChromaticDetailPresented(true)
-        let detailNote = vm.chromaticNotes.first { $0.baseSemitones == 1 }
+        guard let detailNote = vm.chromaticNotes.first(where: { $0.baseSemitones == 1 }) else {
+            return XCTFail("洞箫十二音详情缺少升半音指法")
+        }
         vm.selectFingeringPreview(detailNote.id, scope: .chromatic)
         let stopsBeforeCloseDetail = player.stopCount
         vm.setChromaticDetailPresented(false)

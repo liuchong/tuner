@@ -19,7 +19,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
@@ -51,7 +54,60 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/** 乐器线稿配色（取自 Lumen 调色板）。 */
+/** 与 Apple 端相同的材质色阶。高光位于左上，控件状态色来自主题。 */
+private enum class Finish(vararg rgb: Long) {
+    ROSEWOOD(0x41202A, 0x87422F, 0xA95D3E, 0x76352A, 0x54232A, 0x341C23),
+    KOA(0x66331D, 0xB15D28, 0xE3984E, 0xBA642F, 0x8D4224, 0x532619),
+    LACQUER(0x341D21, 0x72342F, 0x462329, 0x241922, 0x17141C, 0x532625),
+    GOLD_BAMBOO(0x855022, 0xD99745, 0xFFE298, 0xEAB359, 0xBD752C, 0x72411B),
+    PURPLE_BAMBOO(0x261925, 0x573440, 0x976060, 0x5D3440, 0x402433, 0x211725),
+    ROOT_BAMBOO(0x6F391E, 0xC07F40, 0xF0C783, 0xCC9456, 0xAD6435, 0x5C301E),
+    STEEL(0x565368, 0xFFF8DD, 0xC8CBD3, 0x686C80, 0xF6EEE2, 0x787684);
+
+    val colors = rgb.map { Color(0xFF000000L or it) }
+}
+
+private val pearl = Color(0xFFFFE8BD)
+private val recess = Color(0xFF28191E)
+
+private fun DrawScope.material(path: Path, finish: Finish, grain: Int = 0) {
+    val b = path.getBounds()
+    val horizontal = finish == Finish.LACQUER
+    val end = when {
+        horizontal -> b.bottomLeft
+        finish == Finish.STEEL -> b.bottomRight
+        else -> b.topRight
+    }
+    translate(0.7f * density, 1.5f * density) { drawPath(path, Color.Black.copy(alpha = 0.19f)) }
+    drawPath(path, Brush.linearGradient(finish.colors, b.topLeft, end))
+    if (grain == 0) return
+
+    // 确定性曲线贴合纹理方向，随尺寸缩放，动画时不产生随机闪烁。
+    clipPath(path) {
+        for (i in 1..grain) {
+            val u = (i + 0.32f * kotlin.math.sin(i * 3.7f)) / (grain + 1)
+            val bend = 0.034f * kotlin.math.sin(i * 1.8f)
+            fun point(across: Float, along: Float) = if (horizontal) {
+                Offset(b.left + b.width * along, b.top + b.height * across)
+            } else {
+                Offset(b.left + b.width * across, b.top + b.height * along)
+            }
+            val a = point(u, 0f)
+            val c = point(u + bend, 0.32f)
+            val d = point(u - bend, 0.67f)
+            val z = point(u + bend * 0.5f, 1f)
+            val fiber = Path().apply {
+                moveTo(a.x, a.y)
+                cubicTo(c.x, c.y, d.x, d.y, z.x, z.y)
+            }
+            drawPath(fiber, if (i % 3 == 0) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.12f),
+                style = Stroke(density * if (i % 4 == 0) 0.8f else 0.38f))
+        }
+        drawPath(path, pearl.copy(alpha = 0.42f), style = Stroke(3.4f * density))
+    }
+}
+
+/** 轮廓、引导与指法配色。 */
 @Immutable
 data class FigureInk(
     val line: Color,
@@ -240,14 +296,16 @@ internal class HeadstockLayout(
             neckHalfWidth = 12f,
             outline = {
                 moveTo(37f, 125f)
-                cubicTo(30f, 112f, 18f, 96f, 17f, 70f)
-                lineTo(16f, 26f)
-                quadTo(16f, 12f, 30f, 11f)
-                quadTo(44f, 10f, 50f, 17f)
-                quadTo(56f, 10f, 70f, 11f)
-                quadTo(84f, 12f, 84f, 26f)
-                lineTo(83f, 70f)
-                cubicTo(82f, 96f, 70f, 112f, 63f, 125f)
+                cubicTo(35f, 114f, 25f, 112f, 21f, 106f)
+                cubicTo(17f, 101f, 20f, 86f, 20f, 65f)
+                lineTo(15f, 24f)
+                quadTo(12f, 18f, 16f, 13f)
+                cubicTo(27f, 19f, 37f, 10f, 50f, 6f)
+                cubicTo(63f, 10f, 73f, 19f, 84f, 13f)
+                quadTo(88f, 18f, 85f, 24f)
+                lineTo(80f, 65f)
+                cubicTo(80f, 86f, 83f, 101f, 79f, 106f)
+                cubicTo(75f, 112f, 65f, 114f, 63f, 125f)
                 close()
             },
         )
@@ -265,13 +323,13 @@ internal class HeadstockLayout(
             neckHalfWidth = 12f,
             outline = {
                 moveTo(37f, 125f)
-                quadTo(22f, 121f, 21f, 108f)
-                lineTo(21f, 22f)
-                quadTo(21f, 8f, 36f, 8f)
-                cubicTo(56f, 8f, 74f, 14f, 76f, 26f)
-                cubicTo(78f, 38f, 62f, 46f, 58f, 58f)
-                cubicTo(55f, 68f, 62f, 76f, 66f, 86f)
-                cubicTo(70f, 96f, 66f, 112f, 63f, 125f)
+                quadTo(21f, 124f, 20f, 110f)
+                lineTo(20f, 22f)
+                quadTo(20f, 5f, 35f, 5f)
+                cubicTo(52f, 5f, 80f, 10f, 80f, 28f)
+                cubicTo(80f, 47f, 58f, 43f, 56f, 58f)
+                cubicTo(54f, 73f, 74f, 81f, 72f, 93f)
+                cubicTo(71f, 104f, 61f, 110f, 63f, 125f)
                 close()
             },
         )
@@ -288,13 +346,14 @@ internal class HeadstockLayout(
             neckHalfWidth = 10f,
             outline = {
                 moveTo(39f, 125f)
-                cubicTo(32f, 116f, 24f, 106f, 24f, 92f)
-                lineTo(24f, 44f)
-                quadTo(24f, 30f, 38f, 30f)
-                quadTo(50f, 38f, 62f, 30f)
-                quadTo(76f, 30f, 76f, 44f)
-                lineTo(76f, 92f)
-                cubicTo(76f, 106f, 68f, 116f, 61f, 125f)
+                cubicTo(36f, 111f, 23f, 113f, 23f, 95f)
+                lineTo(19f, 43f)
+                quadTo(19f, 32f, 29f, 32f)
+                cubicTo(40f, 32f, 40f, 21f, 50f, 21f)
+                cubicTo(60f, 21f, 60f, 32f, 71f, 32f)
+                quadTo(81f, 32f, 81f, 43f)
+                lineTo(77f, 95f)
+                cubicTo(77f, 113f, 64f, 111f, 61f, 125f)
                 close()
             },
         )
@@ -503,18 +562,29 @@ private fun DrawScope.drawHeadstock(
         lineTo(neckLeft, 160f)
         close()
     }
-    drawPath(neck, ink.surface)
+    material(neck, Finish.LACQUER, 10)
     drawPath(neck, ink.line, style = Stroke(lineWidth))
-    drawLine(ink.lineFaint, t.point(neckLeft, 148f), t.point(neckRight, 148f), max(density, s * 0.6f))
+    drawLine(pearl.copy(alpha = 0.65f), t.point(neckLeft, 148f), t.point(neckRight, 148f), max(density, s * 0.6f))
 
     layout.pegs.forEach { peg ->
         val state = state(peg.stringNumber)
         val key = layout.keyCenter(peg)
-        drawLine(ink.line, t.point(peg.post), t.point(key), max(1.5f * density, s * 1.4f))
-        val knob = t.path {
-            roundRect(key.x - HeadstockLayout.KEY_HALF_WIDTH, key.y - 5f, HeadstockLayout.KEY_HALF_WIDTH * 2f, 10f, 2.6f)
+        val side = if (peg.keySide == HeadstockSide.LEFT) 1f else -1f
+        val shaft = t.path {
+            roundRect(min(key.x, peg.post.x), key.y - 1.8f, abs(key.x - peg.post.x), 3.6f, 0.9f)
+            roundRect(key.x + side * 7f - 1.6f, key.y - 3f, 3.2f, 6f, 0.7f)
         }
-        drawPath(knob, if (state.highlighted) state.color(ink).copy(alpha = 0.22f) else ink.surface)
+        material(shaft, Finish.STEEL)
+        val knob = t.path {
+            val x = key.x
+            val y = key.y
+            moveTo(x - 4f * side, y - 5f)
+            quadTo(x - 3f * side, y - 9f, x + 3f * side, y - 6f)
+            quadTo(x + 6f * side, y, x + 3f * side, y + 6f)
+            quadTo(x - 3f * side, y + 9f, x - 4f * side, y + 5f)
+            close()
+        }
+        material(knob, Finish.STEEL)
         drawPath(
             knob,
             if (state.highlighted) state.color(ink) else ink.line,
@@ -523,9 +593,22 @@ private fun DrawScope.drawHeadstock(
     }
 
     val head = t.path(layout.outline)
-    drawPath(head, ink.surface)
-    drawPath(head, ink.line, style = Stroke(lineWidth * 1.2f, join = StrokeJoin.Round))
-    drawPath(t.path { roundRect(neckLeft - 1f, nutY - 3f, neckRight - neckLeft + 2f, 3f, 1f) }, ink.line)
+    translate(left = s * 0.8f, top = 2.4f * s) { drawPath(head, recess) }
+    material(head, if (layout.stringCount == 4) Finish.KOA else Finish.ROSEWOOD, 30)
+    drawPath(head, recess, style = Stroke(lineWidth * 0.65f, join = StrokeJoin.Round))
+    // 琴冠贝母菱花，避开弦路和轴孔。
+    val y = if (layout.stringCount == 4) 44f else 26f
+    val x = if (layout === HeadstockLayout.INLINE_6) 51f else 50f
+    drawPath(t.path {
+        moveTo(x, y - 5f)
+        lineTo(x + 3f, y)
+        lineTo(x, y + 5f)
+        lineTo(x - 3f, y)
+        close()
+    }, pearl)
+    drawCircle(pearl, s, t.point(x - 6f, y))
+    drawCircle(pearl, s, t.point(x + 6f, y))
+    drawPath(t.path { roundRect(neckLeft - 1f, nutY - 3f, neckRight - neckLeft + 2f, 3f, 1f) }, pearl)
 
     layout.pegs
         .sortedBy { if (state(it.stringNumber).highlighted) 1 else 0 }
@@ -539,12 +622,13 @@ private fun DrawScope.drawHeadstock(
                 val attach = layout.attachPoint(peg)
                 lineTo(attach.x, attach.y)
             }
+            drawPath(string, Color.Black.copy(alpha = 0.6f), style = Stroke(gauge + density))
             if (state.highlighted) {
                 drawPath(string, state.color(ink).copy(alpha = 0.22f), style = Stroke(gauge + 6f * density))
             }
             drawPath(
                 string,
-                if (state.highlighted) state.color(ink) else ink.inkFaint,
+                if (state.highlighted) state.color(ink) else pearl,
                 style = Stroke(
                     width = if (state.highlighted) gauge + 1.4f * density else gauge,
                     cap = StrokeCap.Round,
@@ -557,13 +641,14 @@ private fun DrawScope.drawHeadstock(
         val state = state(peg.stringNumber)
         val center = t.point(peg.post)
         val r = HeadstockLayout.BUSHING_RADIUS * s
-        drawCircle(ink.surface, r, center)
+        material(Path().apply { addOval(Rect(center, r)) }, Finish.STEEL)
         drawCircle(if (state.highlighted) state.color(ink) else ink.line, r, center, style = Stroke(lineWidth))
         drawCircle(
-            if (state.highlighted) state.color(ink) else ink.inkFaint,
+            if (state.highlighted) state.color(ink) else recess,
             HeadstockLayout.POST_RADIUS * s,
             center,
         )
+        drawCircle(Color.White.copy(alpha = 0.82f), r * 0.17f, center - Offset(r * 0.14f, r * 0.19f))
     }
 }
 
@@ -605,36 +690,36 @@ internal object GuqinGeometry {
 
     /** 仲尼式：项、腰各有一处方折内收。 */
     val outline: DesignPath.() -> Unit = {
-        moveTo(4f, 18f)
-        lineTo(70f, 13f)
-        lineTo(72f, 16f)
-        lineTo(82f, 16f)
-        lineTo(84f, 12.5f)
-        lineTo(250f, 10f)
-        quadTo(253f, 15f, 256f, 15f)
-        lineTo(258f, 15f)
-        quadTo(261f, 15f, 263f, 9f)
-        lineTo(290f, 9f)
-        quadTo(297f, 9f, 297f, 20f)
-        lineTo(297f, 60f)
-        quadTo(297f, 71f, 290f, 71f)
-        lineTo(263f, 71f)
-        quadTo(261f, 65f, 258f, 65f)
-        lineTo(256f, 65f)
-        quadTo(253f, 65f, 250f, 70f)
-        lineTo(84f, 67.5f)
-        lineTo(82f, 64f)
-        lineTo(72f, 64f)
-        lineTo(70f, 67f)
-        lineTo(4f, 62f)
-        quadTo(1f, 62f, 1f, 58f)
-        lineTo(1f, 22f)
-        quadTo(1f, 18f, 4f, 18f)
+        moveTo(5f, 17f)
+        lineTo(62f, 11f)
+        quadTo(67f, 11f, 69f, 16f)
+        lineTo(86f, 16f)
+        lineTo(88f, 10f)
+        lineTo(233f, 7f)
+        quadTo(244f, 7f, 248f, 15f)
+        lineTo(257f, 15f)
+        lineTo(261f, 7f)
+        lineTo(290f, 7f)
+        quadTo(298f, 7f, 298f, 18f)
+        lineTo(298f, 62f)
+        quadTo(298f, 73f, 290f, 73f)
+        lineTo(261f, 73f)
+        lineTo(257f, 65f)
+        lineTo(248f, 65f)
+        quadTo(244f, 73f, 233f, 73f)
+        lineTo(88f, 70f)
+        lineTo(86f, 65f)
+        lineTo(69f, 65f)
+        quadTo(67f, 69f, 62f, 69f)
+        lineTo(5f, 63f)
+        quadTo(1f, 63f, 1f, 59f)
+        lineTo(1f, 21f)
+        quadTo(1f, 17f, 5f, 17f)
         close()
     }
 }
 
-/** 古琴线稿：当前弦加粗高亮；点按或沿琴面滑动即选中最近的弦。 */
+/** 古琴图：当前弦加粗高亮；点按或沿琴面滑动即选中最近的弦。 */
 @Composable
 internal fun GuqinFigure(
     strings: List<StringItemUi>,
@@ -692,11 +777,22 @@ internal fun GuqinFigure(
         val s = t.scale
         val lineWidth = max(1.2f * density, s)
         val body = t.path(GuqinGeometry.outline)
-        drawPath(body, ink.surface)
+        translate(top = s * 4) { drawPath(body, recess) }
+        material(body, Finish.LACQUER, 19)
+        clipPath(body) {
+            drawPath(body, pearl.copy(alpha = 0.40f), style = Stroke(2.4f * s))
+        }
         drawPath(body, ink.line, style = Stroke(lineWidth * 1.2f, join = StrokeJoin.Round))
 
-        val bridge = t.path { roundRect(GuqinGeometry.BRIDGE_X - 2.5f, 13f, 5f, 54f, 2f) }
-        drawPath(bridge, ink.surface)
+        val bridge = t.path {
+            moveTo(262f, 11f)
+            quadTo(269f, 7f, 271f, 13f)
+            quadTo(268f, 40f, 271f, 67f)
+            quadTo(269f, 73f, 262f, 69f)
+            quadTo(265f, 40f, 262f, 11f)
+            close()
+        }
+        material(bridge, Finish.KOA)
         drawPath(bridge, ink.line, style = Stroke(lineWidth))
         drawPath(
             t.path { roundRect(GuqinGeometry.TAIL_X - 3f, 23f, 3.5f, 34f, 1.5f) },
@@ -707,7 +803,7 @@ internal fun GuqinFigure(
         GuqinGeometry.HUI_FRACTIONS.forEachIndexed { index, fraction ->
             val x = GuqinGeometry.huiX(fraction)
             drawCircle(
-                ink.inkFaint,
+                pearl,
                 (if (index == 6) 1.9f else 1.25f) * s,
                 t.point(x, GuqinGeometry.huiY(x)),
             )
@@ -726,14 +822,14 @@ internal fun GuqinFigure(
                 drawLine(state.color(ink).copy(alpha = 0.2f), from, to, gauge + 7f * density)
                 drawLine(state.color(ink), from, to, gauge + 1.8f * density, cap = StrokeCap.Round)
             } else {
-                drawLine(ink.ink.copy(alpha = 0.55f), from, to, gauge, cap = StrokeCap.Round)
+                drawLine(pearl.copy(alpha = 0.86f), from, to, gauge, cap = StrokeCap.Round)
             }
             val label = measurer.measure(
                 "${index + 1}",
                 TextStyle(
                     fontSize = max(8f, 7f * s / density).sp,
                     fontWeight = if (state.highlighted) FontWeight.Bold else FontWeight.Medium,
-                    color = if (state.highlighted) state.color(ink) else ink.inkFaint,
+                    color = if (state.highlighted) state.color(ink) else pearl,
                 ),
             )
             val anchor = t.point(283f, toY)
@@ -776,7 +872,7 @@ internal object WindFigureGeometry {
 }
 
 /**
- * 竖向管身线稿：洞箫（斜切吹口 + U 形山口）、竹笛（吹孔 + 膜孔 + 缠线）、尺八（歌口 + 竹节 + 竹根）。
+ * 竖向管身：洞箫（斜切吹口 + U 形山口）、竹笛（吹孔 + 膜孔 + 缠线）、尺八（歌口 + 竹节 + 竹根）。
  * 孔心与右侧指法行共用 [WindFigureGeometry]。实心闭孔、空心开孔、下半填充为半孔，背孔用专色。
  */
 @Composable
@@ -824,6 +920,8 @@ internal fun WindTubeFigure(
 
 private fun DrawScope.drawFingerHole(mark: HoleMark, center: Offset, radius: Float, color: Color, surface: Color) {
     val ring = 2.dp.toPx()
+    drawCircle(recess.copy(alpha = 0.65f), radius + 1.7f * density, center + Offset(0f, density))
+    drawCircle(pearl, radius + 1.1f * density, center)
     when (mark) {
         HoleMark.CLOSED -> drawCircle(color, radius, center)
         HoleMark.OPEN -> {
@@ -838,23 +936,40 @@ private fun DrawScope.drawFingerHole(mark: HoleMark, center: Offset, radius: Flo
     }
 }
 
+private fun DrawScope.tubeRing(x: Float, y: Float, width: Float, height: Float, finish: Finish) {
+    val half = width * 0.55f
+    val ring = Path().apply {
+        moveTo(x - half, y - height / 2)
+        quadraticTo(x, y, x + half, y - height / 2)
+        lineTo(x + half, y + height / 2)
+        quadraticTo(x, y + height, x - half, y + height / 2)
+        close()
+    }
+    material(ring, finish)
+    drawPath(ring, recess.copy(alpha = 0.68f), style = Stroke(0.55f * density))
+}
+
 private fun DrawScope.drawXiao(x: Float, w: Float, radius: Float, edge: Color, edgeWidth: Float, ink: FigureInk) {
     val top = size.height * 0.08f
     val bottom = size.height * 0.90f
-    drawRoundRect(ink.surface, Offset(x - w / 2f, top), Size(w, bottom - top), CornerRadius(w * 0.28f))
+    val tube = Path().apply {
+        addRoundRect(RoundRect(Rect(x - w / 2f, top, x + w / 2f, bottom), CornerRadius(w * 0.28f)))
+    }
+    material(tube, Finish.PURPLE_BAMBOO, 12)
     drawRoundRect(edge, Offset(x - w / 2f, top), Size(w, bottom - top), CornerRadius(w * 0.28f), style = Stroke(edgeWidth))
-    drawLine(
-        edge,
-        Offset(x - w / 2f, top + radius * 0.35f),
-        Offset(x + w / 2f, top - radius * 0.25f),
-        2.dp.toPx(),
-        cap = StrokeCap.Round,
-    )
+    val mouth = Rect(x - w / 2, top - radius * 0.48f, x + w / 2, top + radius * 0.52f)
+    drawOval(recess, mouth.topLeft, mouth.size)
+    drawOval(pearl, mouth.topLeft, mouth.size, style = Stroke(1.4f * density))
+    for (y in listOf(top + radius * 1.45f, bottom - radius * 1.55f)) {
+        tubeRing(x, y, w, radius * 0.64f, Finish.STEEL)
+    }
     val notch = Path().apply {
         moveTo(x - radius * 0.75f, top - radius * 0.15f)
         quadraticTo(x, top + radius * 1.1f, x + radius * 0.75f, top - radius * 0.15f)
     }
-    drawPath(notch, ink.ink, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
+    drawPath(notch, recess)
+    drawPath(notch, pearl, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
+    drawOval(recess, Offset(x - w / 2, bottom - radius * 0.35f), Size(w, radius * 1.1f))
     drawOval(
         edge,
         Offset(x - w / 2f, bottom + radius * 0.2f - radius * 0.55f),
@@ -867,21 +982,27 @@ private fun DrawScope.drawDizi(x: Float, w: Float, radius: Float, edge: Color, e
     val h = size.height
     val top = h * 0.025f
     val bottom = h * 0.955f
-    drawRoundRect(ink.surface, Offset(x - w / 2f, top), Size(w, bottom - top), CornerRadius(w * 0.4f))
+    val tube = Path().apply {
+        addRoundRect(RoundRect(Rect(x - w / 2f, top, x + w / 2f, bottom), CornerRadius(w * 0.4f)))
+    }
+    material(tube, Finish.GOLD_BAMBOO, 12)
     drawRoundRect(edge, Offset(x - w / 2f, top), Size(w, bottom - top), CornerRadius(w * 0.4f), style = Stroke(edgeWidth))
 
+    tubeRing(x, top, w, min(h * 0.024f, radius * 0.7f), Finish.STEEL)
+    tubeRing(x, bottom, w, min(h * 0.024f, radius * 0.7f), Finish.STEEL)
     // 缠线：两端护箍与 3+3 指孔之间的一道，提示左右手分组。
     for (band in listOf(0.045f, 0.115f, 0.53f, 0.86f, 0.935f)) {
+        drawLine(recess, Offset(x - w / 2, h * band), Offset(x + w / 2, h * band), 4.8f * density)
         for (offset in listOf(-1.6f, 1.6f)) {
             val y = h * band + offset.dp.toPx()
-            drawLine(ink.lineFaint, Offset(x - w / 2f, y), Offset(x + w / 2f, y), 1.dp.toPx())
+            drawLine(pearl, Offset(x - w / 2f, y), Offset(x + w / 2f, y), 0.65f * density)
         }
     }
 
     val embouchureTopLeft = Offset(x - radius * 0.95f, h * 0.075f - radius * 0.7f)
     val embouchureSize = Size(radius * 1.9f, radius * 1.4f)
-    drawOval(ink.surface, embouchureTopLeft, embouchureSize)
-    drawOval(ink.ink, embouchureTopLeft, embouchureSize, style = Stroke(2.dp.toPx()))
+    drawOval(recess, embouchureTopLeft, embouchureSize)
+    drawOval(pearl, embouchureTopLeft, embouchureSize, style = Stroke(2.dp.toPx()))
 
     val membraneR = radius * 0.8f
     val membraneCenter = Offset(x, h * 0.165f)
@@ -914,7 +1035,7 @@ private fun DrawScope.drawShakuhachi(x: Float, topW: Float, radius: Float, edge:
         quadraticTo(x - bottomW / 2f - topW * 0.22f, (rootStart + bottom) / 2f, x - bottomW / 2f, rootStart)
         close()
     }
-    drawPath(body, ink.surface)
+    material(body, Finish.ROOT_BAMBOO, 14)
     drawPath(body, edge, style = Stroke(edgeWidth, join = StrokeJoin.Round))
 
     val utaguchi = Path().apply {
@@ -923,20 +1044,23 @@ private fun DrawScope.drawShakuhachi(x: Float, topW: Float, radius: Float, edge:
         lineTo(x + topW * 0.12f, top + radius * 1.1f)
         lineTo(x + topW * 0.26f, top)
     }
-    drawPath(utaguchi, ink.ink, style = Stroke(1.8.dp.toPx(), join = StrokeJoin.Round))
+    drawPath(utaguchi, recess)
+    drawPath(utaguchi, pearl, style = Stroke(1.8.dp.toPx(), join = StrokeJoin.Round))
 
-    for (node in listOf(0.13f, 0.255f, 0.415f, 0.625f, 0.84f)) {
+    for (node in listOf(0.13f, 0.255f, 0.415f, 0.625f, 0.84f, 0.89f, 0.925f)) {
         val y = h * node
         val halfWidth = (topW + (bottomW - topW) * (y - top) / (rootStart - top)) / 2f
+        tubeRing(x, y, halfWidth * if (node > 0.86f) 2.38f else 2f, min(h * 0.022f, radius * 0.55f), Finish.ROOT_BAMBOO)
         for (offset in listOf(-1.4f, 1.4f)) {
             val oy = y + offset.dp.toPx()
             val line = Path().apply {
                 moveTo(x - halfWidth, oy)
                 quadraticTo(x, oy + radius * 0.35f, x + halfWidth, oy)
             }
-            drawPath(line, ink.lineFaint, style = Stroke(1.dp.toPx()))
+            drawPath(line, if (offset < 0) pearl else recess.copy(alpha = 0.62f), style = Stroke(1.dp.toPx()))
         }
     }
+    drawOval(recess, Offset(x - bottomW * 0.34f, bottom - radius * 0.45f), Size(bottomW * 0.68f, radius * 0.9f))
     drawOval(
         edge,
         Offset(x - bottomW * 0.34f, bottom - radius * 0.45f),

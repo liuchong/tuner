@@ -571,6 +571,7 @@
 				CODE_SIGN_ENTITLEMENTS = TunarMac/TunarMac.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = DXBQ96GC5Q;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				FRAMEWORK_SEARCH_PATHS = (
@@ -578,10 +579,13 @@
 					"\"../ios/TunarCore\"",
 				);
 				INFOPLIST_FILE = TunarMac/Info.plist;
+				INFOPLIST_PREPROCESS = YES;
+				INFOPLIST_PREPROCESSOR_DEFINITIONS = "TUNAR_DAY= TUNAR_TIME=";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
+				MARKETING_VERSION = 0.0.0;
 				OTHER_SWIFT_FLAGS = "-Xcc -fmodule-map-file=$(SRCROOT)/../ios/TunarCore/Sources/TunarCore/tunar_coreFFI.modulemap";
 				PRODUCT_BUNDLE_IDENTIFIER = com.liuchong.tunar.macos;
 				SDKROOT = macosx;
@@ -691,6 +695,7 @@
 				CODE_SIGN_ENTITLEMENTS = TunarMac/TunarMac.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = DXBQ96GC5Q;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				FRAMEWORK_SEARCH_PATHS = (
@@ -698,10 +703,13 @@
 					"\"../ios/TunarCore\"",
 				);
 				INFOPLIST_FILE = TunarMac/Info.plist;
+				INFOPLIST_PREPROCESS = YES;
+				INFOPLIST_PREPROCESSOR_DEFINITIONS = "TUNAR_DAY=__DATE__ TUNAR_TIME=__TIME__";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
+				MARKETING_VERSION = 0.0.0;
 				OTHER_SWIFT_FLAGS = "-Xcc -fmodule-map-file=$(SRCROOT)/../ios/TunarCore/Sources/TunarCore/tunar_coreFFI.modulemap";
 				PRODUCT_BUNDLE_IDENTIFIER = com.liuchong.tunar.macos;
 				SDKROOT = macosx;

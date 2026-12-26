@@ -37,6 +37,9 @@ targets:
       path: TunarMac/Info.plist
       properties:
         CFBundleDisplayName: TUNAR
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        TunarBuildClock: TUNAR_DAY TUNAR_TIME
         NSMicrophoneUsageDescription: "调音需要访问麦克风以检测音高"
         LSApplicationCategoryType: public.app-category.music
     settings:
@@ -49,7 +52,14 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         CODE_SIGN_ENTITLEMENTS: TunarMac/TunarMac.entitlements
+        MARKETING_VERSION: "0.0.0"
+        CURRENT_PROJECT_VERSION: 1
+        INFOPLIST_PREPROCESS: YES
+        INFOPLIST_PREPROCESSOR_DEFINITIONS: "TUNAR_DAY= TUNAR_TIME="
         OTHER_SWIFT_FLAGS: -Xcc -fmodule-map-file=$(SRCROOT)/../ios/TunarCore/Sources/TunarCore/tunar_coreFFI.modulemap
+      configs:
+        Debug:
+          INFOPLIST_PREPROCESSOR_DEFINITIONS: "TUNAR_DAY=__DATE__ TUNAR_TIME=__TIME__"
   TunarMacTests:
     type: bundle.unit-test
     platform: macOS

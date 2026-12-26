@@ -27,6 +27,8 @@ final class SpectrumHistoryBuffer: ObservableObject {
     private(set) var nextRow = 0
     private(set) var rowCount = 0
     private var frameCount = 0
+    private var previousRate = 0.0
+    private var lastRowTime: Double?
     private var traceSegment = 0
     private var needsTraceBreak = false
     private var lastSamplePosition: UInt64?
@@ -89,12 +91,28 @@ final class SpectrumHistoryBuffer: ObservableObject {
         }
         self.waveformMin = waveformMin.map { $0.isFinite ? $0 : 0 }
         self.waveformMax = waveformMax.map { $0.isFinite ? $0 : 0 }
+        guard sampleRateHz.isFinite, sampleRateHz > 0 else { return }
+        if previousRate != sampleRateHz || samplePosition < (lastSamplePosition ?? 0) {
+            previousRate = sampleRateHz
+            pitchTrace.removeAll()
+            lastRowTime = nil
+            rowCount = 0
+            nextRow = 0
+            waterfallData = Array(repeating: -80, count: waterfallData.count)
+        }
+        let bucket = floor(Double(samplePosition) / sampleRateHz * Double(maxRows) / 12)
+        let elapsed = lastRowTime.map { Int(min(Double(maxRows), max(0, bucket - $0))) } ?? 1
+        if elapsed > 1 { needsTraceBreak = true }
+        if elapsed > 0 {
+            for _ in 1..<elapsed { appendRow(empty: true) }
+            appendRow()
+            lastRowTime = bucket
+        }
         acceptPitch(
             samplePosition: samplePosition,
             sampleRateHz: sampleRateHz,
             trackingMidi: trackingMidi
         )
-        advanceWaterfall()
         revision &+= 1
     }
 
@@ -108,12 +126,18 @@ final class SpectrumHistoryBuffer: ObservableObject {
 
     private func advanceWaterfall() {
         frameCount += 1
-        if frameCount.isMultiple(of: frameStride) {
-            let offset = nextRow * waterfallBinCount
+        if frameCount.isMultiple(of: frameStride) { appendRow() }
+    }
+
+    private func appendRow(empty: Bool = false) {
+        let offset = nextRow * waterfallBinCount
+        if empty {
+            for i in offset..<(offset + waterfallBinCount) { waterfallData[i] = -80 }
+        } else {
             writeInterpolatedRow(at: offset)
-            nextRow = (nextRow + 1) % maxRows
-            rowCount = min(rowCount + 1, maxRows)
         }
+        nextRow = (nextRow + 1) % maxRows
+        rowCount = min(rowCount + 1, maxRows)
     }
 
     private func acceptPitch(

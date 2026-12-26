@@ -105,6 +105,14 @@ Partial chips show H2/H3… deviation from the pure harmonic; ±5 cents receives
 in-tune outline. The chord pill shows a core-provided chord when at least three pitch
 classes are detected, otherwise an em dash. Quiet state dims the row.
 
+### Shared materials and feedback
+
+Use the same canvas, type, surfaces and accent across tuning, instruments, spectrum,
+metronome and settings. Spectrum and settings keep a neutral background. Light falls
+from the upper left on the needle hub, pendulum bob and peg hardware. Wood and metal
+colors stay on the objects. Numeric pitch and in-tune feedback use the same accepted
+measurement. Smooth the needle separately and suppress haptics on held readings.
+
 ### 4.5 Instrument controls
 
 The instrument switcher is six 48 × 48 dp/pt square tiles, justified to both edges
@@ -132,10 +140,14 @@ lower bout, long neck, and three peg dots per side; the ukulele has a plump body
 neck, and two peg dots per side, drawn about 0.78× the guitar's size on the same
 baseline; the guitar shows a sound hole and a bridge line, the ukulele only a sound hole.
 
-**Instrument line art** (guitar and ukulele headstocks, guqin, zhudi, dongxiao,
-shakuhachi) is single-color line drawing in the same stroke language as the switcher
-glyphs: outlines around 50% `ink/primary`, guides (frets, hui, dashed leaders) around 16%,
-no fills, no realism, no shadows. The current string is drawn in accent (`tune/in` when in
+**Instrument illustrations** keep their hit geometry and guides. Guitar and ukulele use
+distinct crowns and layered metal tuners. A double-sided guitar has a peaked crest,
+an inline guitar has an offset shoulder, and the ukulele has a rounded crest. The
+guqin has a raised bridge, a dark lacquer waist and thirteen pearl markers. The dizi
+has capped golden bamboo, the xiao has a cut purple bamboo rim, and the shakuhachi
+has closely spaced joints at the root.
+Soft upper-left light follows the surfaces. Clip grain to the silhouettes and retain
+line icons in the switcher. The current string is drawn in accent (`tune/in` when in
 tune), about 1.5–2 dp thicker, with a 20% halo of the same color; other strings stay thin.
 Back holes and the dizi membrane hole use the dedicated `tune/near` color.
 
@@ -237,9 +249,16 @@ The raised modal sheet lists every core-provided 80–1500 Hz reference tone for
 active A4 and temperament. Each item is at least 48 dp/pt, with note and one-decimal
 Hz. Dismissing the sheet does not stop sound, destroy capture, or re-layout the tuner.
 
+### Mobile practice layout
+
+The target row below the instrument carries the selected string or fingering into practice. Keep task selection at the top, the reading and active charts first in the scroll area, and recording actions at the bottom. Show frame navigation and the timeline once data exists. Wrap secondary controls on narrow screens to preserve the width of charts and readings.
+Use an 18 dp/pt corner radius for text fields and dropdown fields. Put the tolerance
+band, pitch trace and input level before expandable details. In wide landscape
+windows show the instrument and gauge side by side.
+
 ### 4.9 Professional spectrum
 
-Below the card title, a compact 30 dp/pt, 10-radius segmented control switches
+On mobile, a 48 dp/pt pill selector below the card title switches
 Spectrum / Pitch Trace / Waveform. The selected segment uses 16% accent fill. A matching
 range control appears only for Spectrum. Do not imitate piano-roll bands, gray note
 stripes, or a separate bottom tool bar.
@@ -257,8 +276,8 @@ The waterfall uses the same frequency axis, newest row at top, time labels
 Now/-3/-6/-9/-12 s, frequency ticks along the bottom, and a -80–0 dBFS legend at
 right. Its palette is canvas → indigo `#3949AB` → purple `#8E5AC7` → cyan `#26C6DA`
 → yellow `#FFC857` → red `#E53935`. It displays 96 columns × 256 rows: 64 measured
-bins are visually interpolated to 96 columns and one row is appended every two
-analysis frames. Interpolation is not additional measurement.
+bins are visually interpolated to 96 columns. Sample time spans 12 seconds with
+empty rows for missing intervals. Interpolation is not additional measurement.
 
 Pitch Trace uses solid accent points and 2 dp connecting lines only for real tracking
 frames; gaps remain empty. A thin in-tune guide may use `tune/in`, but the background

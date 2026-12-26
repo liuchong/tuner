@@ -272,7 +272,7 @@ struct DesktopInstrumentView: View {
                         : MacTheme.tuneColor(vm.centsToTarget.map { Double($0) })
                 )
                 .frame(height: 40)
-                DesktopPitchGauge(cents: vm.centsToTarget.map { Double($0) })
+                DesktopPitchGauge(cents: vm.needleCents.map { Double($0) }, measuredCents: vm.centsToTarget.map { Double($0) })
                     .frame(height: 250)
                 Text(vm.centsToTarget.map { String(format: "%+.1f cents", $0) } ?? "请发声")
                     .font(.title3.monospacedDigit())

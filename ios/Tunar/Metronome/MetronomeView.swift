@@ -86,68 +86,26 @@ struct BpmRing: View {
 struct Pendulum: View {
     @Environment(\.lumen) private var palette
     var playing: Bool
-    var bpm: Double
-    var beatUnit: Int
-
-    @State private var restingAngle: Double = 0
-    @State private var phaseAnchorTime = Date()
-    @State private var phaseAnchorRadians: Double = 0
-    @State private var anchorBeatSec: Double = 0.5
-
+    var swing: MetronomeViewModel.BeatSwing?
     private let maxAngle = 26.0
-    private var beatSec: Double {
-        max(0.05, 60.0 / max(bpm, 1.0) * (4.0 / Double(max(beatUnit, 1))))
-    }
-
-    private func phase(at date: Date) -> Double {
-        let elapsed = max(0, date.timeIntervalSince(phaseAnchorTime))
-        // 一个完整正弦周期含左右两个端点，对应 2 拍（每拍到达一侧端点）
-        return phaseAnchorRadians + .pi * elapsed / anchorBeatSec
-    }
+    @State private var returnFrom = 0.0
+    @State private var stoppedAt = 0.0
 
     var body: some View {
-        Group {
-            if playing {
-                TimelineView(.animation) { timeline in
-                    canvasBody(angle: maxAngle * sin(phase(at: timeline.date)))
-                }
-            } else {
-                canvasBody(angle: restingAngle)
-            }
+        TimelineView(.animation(paused: !playing && returnFrom == 0)) { _ in
+            let now = ProcessInfo.processInfo.systemUptime
+            let remaining = max(0, 1 - (now - stoppedAt) / 0.3)
+            canvasBody(angle: swing?.angle(at: now) ?? returnFrom * remaining * remaining)
         }
-        .onAppear {
-            anchorBeatSec = beatSec
-            phaseAnchorTime = Date()
+        .onChange(of: swing) { old, new in
+            guard new == nil, let old else { return }
+            stoppedAt = ProcessInfo.processInfo.systemUptime
+            returnFrom = old.angle(at: stoppedAt)
         }
-        .onChange(of: playing) { _, newValue in
-            let now = Date()
-            if newValue {
-                anchorBeatSec = beatSec
-                phaseAnchorTime = now
-                phaseAnchorRadians = 0
-                restingAngle = 0
-            } else {
-                restingAngle = maxAngle * sin(phase(at: now))
-                withAnimation(.easeOut(duration: 0.3)) {
-                    restingAngle = 0
-                }
-            }
-        }
-        .onChange(of: bpm) { _, _ in
-            let now = Date()
-            if playing {
-                phaseAnchorRadians = phase(at: now)
-                phaseAnchorTime = now
-            }
-            anchorBeatSec = beatSec
-        }
-        .onChange(of: beatUnit) { _, _ in
-            let now = Date()
-            if playing {
-                phaseAnchorRadians = phase(at: now)
-                phaseAnchorTime = now
-            }
-            anchorBeatSec = beatSec
+        .task(id: stoppedAt) {
+            guard returnFrom != 0 else { return }
+            try? await Task.sleep(for: .milliseconds(300))
+            if !Task.isCancelled { returnFrom = 0 }
         }
     }
 
@@ -185,10 +143,7 @@ struct Pendulum: View {
             path.closeSubpath()
             ctx.fill(path, with: .color(rodColor))
             // 摆锤球
-            ctx.fill(
-                Path(ellipseIn: CGRect(x: bob.x - 7, y: bob.y - 7, width: 14, height: 14)),
-                with: .color(rodColor)
-            )
+            ctx.dialHub(at: bob, radius: 7, tint: rodColor)
             // 支点
             ctx.fill(
                 Path(ellipseIn: CGRect(x: pivot.x - 3, y: pivot.y - 3, width: 6, height: 6)),

@@ -94,6 +94,7 @@ data class InstrumentUiState(
     val detailPreviewFingeringId: Int? = null,
     // 共享：相对目标的音分偏差（null = 无信号）
     val centsToTarget: Float? = null,
+    val needleCents: Float? = null,
     val targetNoteName: String? = null,
     /** 与主调音页相同的 core 信号状态与显示强度。 */
     val signalState: SignalState = SignalState.QUIET,
@@ -132,6 +133,7 @@ class InstrumentViewModel(
 
     private var acquired = false
     private var lastFrequencyHz: Double? = null
+    private var displayFrequencyHz: Double? = null
     private var currentA4Hz: Double = stream.config.value.a4Hz
 
     init {
@@ -147,7 +149,8 @@ class InstrumentViewModel(
                 frame?.let { analysis ->
                     val event = analysis.tuner
                     if (event != null) {
-                        onEvent(event)
+                        val held = if (analysis.isHeld) lastFrequencyHz else null
+                        onEvent(event, analysis.measuredFreqHz ?: held ?: event.freqHz)
                         _uiState.update {
                             it.copy(
                                 signalState = analysis.signalState,
@@ -159,6 +162,7 @@ class InstrumentViewModel(
                         _uiState.update {
                             it.copy(
                                 centsToTarget = null,
+                                needleCents = null,
                                 targetNoteName = null,
                                 strings = it.strings.map { item ->
                                     item.copy(active = false, inTune = false)
@@ -211,6 +215,7 @@ class InstrumentViewModel(
                         mode = SelectionMode.AUTO,
                         manualIndex = 0,
                         centsToTarget = null,
+                        needleCents = null,
                         targetNoteName = null,
                     )
                 }
@@ -247,6 +252,7 @@ class InstrumentViewModel(
                 mainPreviewFingeringId = null,
                 detailPreviewFingeringId = null,
                 centsToTarget = null,
+                needleCents = null,
                 targetNoteName = null,
             )
         }
@@ -276,6 +282,7 @@ class InstrumentViewModel(
                     )
                 },
                 centsToTarget = null,
+                needleCents = null,
                 targetNoteName = null,
             )
         }
@@ -544,8 +551,8 @@ class InstrumentViewModel(
     }
 
     /** 事件处理：计算各目标 cents、最近目标高亮、准音标记。 */
-    private fun onEvent(ev: TunarEvent) {
-        val freq = ev.freqHz
+    private fun onEvent(ev: TunarEvent, freq: Double) {
+        displayFrequencyHz = ev.freqHz
         lastFrequencyHz = freq
         _uiState.update { state ->
             when (state.kind) {
@@ -574,6 +581,7 @@ class InstrumentViewModel(
                 )
             },
             centsToTarget = cents[activeIdx].toFloat(),
+            needleCents = core.centsBetween(displayFrequencyHz ?: freq, state.strings[activeIdx].freqHz)?.toFloat(),
             targetNoteName = state.strings[activeIdx].noteName,
         )
     }
@@ -599,6 +607,10 @@ class InstrumentViewModel(
                 n.copy(active = i == detailNearest)
             },
             centsToTarget = targetCents.toFloat(),
+            needleCents = core.centsBetween(
+                displayFrequencyHz ?: freq,
+                if (useDetail) state.detailNotes[detailNearest].freqHz else state.notes[scaleNearest].freqHz,
+            )?.toFloat(),
             targetNoteName = targetNote,
         )
     }

@@ -2,6 +2,7 @@ package com.liuchong.tunar.ui.tuner
 
 import com.liuchong.tunar.audio.TunarEventStream
 import com.liuchong.tunar.corebinding.TunarCore
+import com.liuchong.tunar.corebinding.TunarCoreApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -50,6 +51,7 @@ class FakeStream(config: TunarConfig = TunarCore.defaultConfig()) : TunarEventSt
         signalState: SignalState = if (ev == null) SignalState.QUIET else SignalState.TRACKING,
         displayStrength: Float = if (ev == null) 0f else 1f,
         isHeld: Boolean = false,
+        measured: Double? = null,
     ) {
         emit(
             AnalysisFrame(
@@ -67,8 +69,9 @@ class FakeStream(config: TunarConfig = TunarCore.defaultConfig()) : TunarEventSt
                 inputLevelDbfs = if (ev == null) -120f else -24f,
                 displayStrength = displayStrength,
                 isHeld = isHeld,
-            inputDiagnostics = null, measuredFreqHz = null
-        ),
+                inputDiagnostics = null,
+                measuredFreqHz = measured,
+            ),
         )
     }
 }
@@ -96,6 +99,31 @@ class TunerViewModelTest {
     @After
     fun tearDown() {
         Dispatchers.resetMain()
+    }
+
+    @Test
+    fun `读数按校准基准使用实测值并在断音后保持`() {
+        val stream = FakeStream(TunarCore.defaultConfig().copy(a4Hz = 442.0))
+        val core = object : TunarCoreApi by TunarCore {
+            override fun midiToFreq(midi: Int, a4Hz: Double): Double {
+                assertEquals(69, midi)
+                return a4Hz
+            }
+
+            override fun centsBetween(freqHz: Double, targetHz: Double): Double {
+                assertEquals(445.0, freqHz, 0.0)
+                assertEquals(442.0, targetHz, 0.0)
+                return 11.71
+            }
+        }
+        val vm = TunerViewModel(stream, core = core)
+        stream.emitEvent(a4Event(), measured = 445.0)
+        val reading = (vm.uiState.value.signal as TunerSignal.Active).reading
+        assertEquals(445.0, reading.freqHz, 0.0)
+        assertEquals(11.71, reading.centsOff, 0.0)
+        assertEquals(-2.5, reading.needleCents, 0.0)
+        stream.emitEvent(a4Event(), signalState = SignalState.HOLDING, isHeld = true)
+        assertEquals(reading, (vm.uiState.value.signal as TunerSignal.Active).reading)
     }
 
     @Test

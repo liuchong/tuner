@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -377,14 +376,13 @@ internal fun WindFingeringTable(
         ) {
             Text(
                 displayedTitle,
-                modifier = Modifier.weight(1f, fill = false),
+                modifier = Modifier.weight(1f),
                 style = TunarTypography.label,
                 fontWeight = FontWeight.SemiBold,
                 color = colors.accent,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Spacer(modifier = Modifier.weight(1f))
             if (transposable && naturalScaleOnly) {
                 Text("拖动唱名转调", fontSize = 10.sp, color = ink.inkFaint, maxLines = 1)
             }

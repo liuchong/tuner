@@ -66,6 +66,8 @@
 
 ## 🔨 构建
 
+首次正式发布前，基础版本为 `0.0.0`。Debug 包在设置中显示 `0.0.0+<Unix 秒>` 和「测试开发版」。Android 用同一个时间戳作 versionCode，保留原有应用标识。Apple 打包时可向 xcodebuild 传入 `CURRENT_PROJECT_VERSION` 指定相同的秒级构建号，直接在 Xcode 中调试使用编译时钟。Release 的显示版本只保留基础版本号。
+
 ```bash
 # Rust core 测试
 cd core && cargo test

@@ -63,7 +63,7 @@ struct MetronomeView: View {
                         }
 
                         // 摆锤
-                        Pendulum(playing: vm.playing, bpm: vm.bpm, beatUnit: vm.beatUnit)
+                        Pendulum(playing: vm.playing, swing: vm.swing)
                             .frame(height: 96)
 
                         // 滑杆 + 步进 + tap
@@ -172,6 +172,7 @@ struct MetronomePresetSheet: View {
                 Section("保存当前拍号与 BPM 为新预设") {
                     HStack {
                         TextField("输入预设名称", text: $newName)
+                            .textFieldStyle(LumenTextFieldStyle())
                         Button("保存") {
                             if vm.saveCurrentAsPreset(name: newName) {
                                 newName = ""
@@ -209,7 +210,7 @@ struct MetronomePresetSheet: View {
                             if editingId == preset.id {
                                 HStack {
                                     TextField("新名称", text: $renameText)
-                                        .textFieldStyle(.roundedBorder)
+                                        .textFieldStyle(LumenTextFieldStyle())
                                     Button("确定") {
                                         if vm.renamePreset(id: preset.id, newName: renameText) {
                                             editingId = nil

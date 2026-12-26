@@ -154,18 +154,12 @@ fun ProfessionalSpectrumScreen(
                         .padding(top = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            "专业频谱分析",
-                            style = TunarTypography.readoutSolfege,
-                            color = colors.inkPrimary,
-                        )
-                        Text(
-                            "实时频谱 · 音高轨迹 · 波形",
-                            style = TunarTypography.caption,
-                            color = colors.inkSecondary,
-                        )
-                    }
+                    Text(
+                        "频谱分析",
+                        modifier = Modifier.weight(1f),
+                        style = androidx.compose.material3.MaterialTheme.typography.titleLarge,
+                        color = colors.inkPrimary,
+                    )
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
@@ -178,7 +172,7 @@ fun ProfessionalSpectrumScreen(
                                 "重置峰值",
                                 modifier = Modifier.padding(
                                     horizontal = 12.dp,
-                                    vertical = 9.dp,
+                                    vertical = 15.dp,
                                 ),
                                 style = TunarTypography.caption,
                                 color = colors.inkSecondary,
@@ -213,7 +207,7 @@ fun ProfessionalSpectrumScreen(
                                 if (paused) "▶ 继续" else "Ⅱ 暂停",
                                 modifier = Modifier.padding(
                                     horizontal = 12.dp,
-                                    vertical = 9.dp,
+                                    vertical = 15.dp,
                                 ),
                                 style = TunarTypography.caption,
                                 color = if (paused) colors.accent else colors.inkSecondary,
@@ -641,8 +635,8 @@ private fun <T> CompactSelector(
                 onClick = { onSelected(value) },
                 modifier = Modifier
                     .weight(1f)
-                    .height(30.dp),
-                shape = RoundedCornerShape(10.dp),
+                    .height(48.dp),
+                shape = RoundedCornerShape(50),
                 color = if (selected == value) {
                     colors.accent.copy(alpha = 0.16f)
                 } else {
@@ -1040,9 +1034,9 @@ private fun MetricTile(
 ) {
     val colors = LocalLumenColors.current
     Surface(
-        modifier = modifier.height(52.dp),
+        modifier = modifier.height(64.dp),
         color = colors.bgSurface,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
     ) {
         Column(
             modifier = Modifier

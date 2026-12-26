@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.liuchong.tunar.ui.common.drawDialHub
 import com.liuchong.tunar.ui.theme.LocalLumenColors
 import com.liuchong.tunar.ui.theme.tuneColorOf
 import kotlin.math.cos
@@ -63,21 +64,22 @@ internal fun needleRenderCents(cents: Float?): List<Float> =
 @Composable
 fun TunerDial(
     cents: Float?,
+    measuredCents: Float?,
     clarity: Float = 1f,
     accessibilityText: String = "音高表盘",
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalLumenColors.current
-    val activeColor = tuneColorOf(cents ?: 0f, colors)
+    val activeColor = tuneColorOf(measuredCents ?: 0f, colors)
 
     // 准音光涌：进入准音区时 glow 增强至 1.6 倍（280ms FastOutSlowIn）
     val glowBoost = remember { Animatable(1f) }
-    val inTuneNow = cents != null && kotlin.math.abs(cents) <= IN_TUNE_CENTS
+    val inTuneNow = measuredCents != null && kotlin.math.abs(measuredCents) <= IN_TUNE_CENTS
     LaunchedEffect(inTuneNow) {
         if (inTuneNow) {
             glowBoost.animateTo(1.6f, tween(140, easing = FastOutSlowInEasing))
-            glowBoost.animateTo(1.0f, tween(140, easing = FastOutSlowInEasing))
         }
+        glowBoost.animateTo(1.0f, tween(140, easing = FastOutSlowInEasing))
     }
 
     // 无信号淡出（400ms 线性）
@@ -274,5 +276,5 @@ private fun DrawScope.drawNeedle(
         close()
     }
     drawPath(path, color = color.copy(alpha = alpha))
-    drawCircle(color = color.copy(alpha = alpha), radius = 5f * dp, center = center)
+    drawDialHub(center, 5f * dp, color, alpha)
 }

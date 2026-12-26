@@ -9,7 +9,7 @@ import uniffi.tunar_core.Partial
 /**
  * 专业频谱的固定容量展示历史。
  *
- * 这是平台展示状态，不参与音高判断。所有数组在构造时分配；每两个分析帧写入一行，
+ * 这是平台展示状态，不参与音高判断。实时历史按音频时间分行，
  * 最新行绘制在瀑布图顶部。显示列由真实频谱桶插值得到，只用于细化色块。
  */
 data class SpectrumHistoryState(
@@ -53,6 +53,8 @@ class SpectrumHistory(
     private var nextRow = 0
     private var rowCount = 0
     private var frameCount = 0
+    private var previousRate = 0.0
+    private var lastRowTime: Long? = null
     private var traceSegment = 0
     private var needsTraceBreak = false
     private var lastSamplePosition: ULong? = null
@@ -102,9 +104,27 @@ class SpectrumHistory(
             waveformLow[index] = waveformMin[index].takeIf(Float::isFinite) ?: 0f
             waveformHigh[index] = waveformMax[index].takeIf(Float::isFinite) ?: 0f
         }
+        if (!sampleRateHz.isFinite() || sampleRateHz <= 0) return
+        if (sampleRateHz != previousRate || samplePosition < (lastSamplePosition ?: 0uL)) {
+            previousRate = sampleRateHz
+            trace.clear()
+            lastSamplePosition = null
+            lastRowTime = null
+            rowCount = 0
+            nextRow = 0
+            waterfall.fill(DB_FLOOR)
+        }
+        val bucket = (samplePosition.toDouble() / sampleRateHz * maxRows / TRACE_SECONDS).toLong()
+        val elapsed = lastRowTime?.let { (bucket - it).coerceIn(0, maxRows.toLong()).toInt() } ?: 1
+        if (elapsed > 1) needsTraceBreak = true
         acceptPitch(samplePosition, sampleRateHz, trackingMidi)
-        advanceWaterfall()
-        publish(waterfallChanged = frameCount % frameStride == 0)
+        if (elapsed > 0) {
+            // 跳帧处不复制前一个频谱，长时间离开后最多推进一圈。
+            repeat(elapsed - 1) { appendRow(empty = true) }
+            appendRow()
+            lastRowTime = bucket
+        }
+        publish(waterfallChanged = elapsed > 0)
     }
 
     private fun acceptSpectrum(spectrumDb: List<Float>) {
@@ -117,23 +137,19 @@ class SpectrumHistory(
 
     private fun advanceWaterfall() {
         frameCount++
-        if (frameCount % frameStride == 0) {
-            val offset = nextRow * waterfallBinCount
-            writeInterpolatedRow(offset)
-            nextRow = (nextRow + 1) % maxRows
-            rowCount = minOf(rowCount + 1, maxRows)
-        }
+        if (frameCount % frameStride == 0) appendRow()
+    }
+
+    private fun appendRow(empty: Boolean = false) {
+        val offset = nextRow * waterfallBinCount
+        if (empty) waterfall.fill(DB_FLOOR, offset, offset + waterfallBinCount)
+        else writeInterpolatedRow(offset)
+        nextRow = (nextRow + 1) % maxRows
+        rowCount = minOf(rowCount + 1, maxRows)
     }
 
     private fun acceptPitch(samplePosition: ULong, sampleRateHz: Double, trackingMidi: Float?) {
         val validRate = sampleRateHz.takeIf { it.isFinite() && it > 0.0 } ?: return
-        // 采集重启导致 samplePosition 回退时清空旧时间段轨迹，避免横轴错乱
-        val prevPos = lastSamplePosition
-        if (prevPos != null && samplePosition < prevPos) {
-            trace.clear()
-            traceSegment++
-            needsTraceBreak = false
-        }
         lastSamplePosition = samplePosition
         if (trackingMidi == null || !trackingMidi.isFinite()) {
             needsTraceBreak = true

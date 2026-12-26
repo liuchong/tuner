@@ -2,6 +2,7 @@ import SwiftUI
 
 struct DesktopPitchGauge: View {
     let cents: Double?
+    let measuredCents: Double?
 
     var body: some View {
         Canvas { context, size in
@@ -50,17 +51,14 @@ struct DesktopPitchGauge: View {
                 needle.addLine(to: point(a, radius: radius - 30))
                 context.stroke(
                     needle,
-                    with: .color(MacTheme.tuneColor(cents)),
+                    with: .color(MacTheme.tuneColor(measuredCents)),
                     style: StrokeStyle(lineWidth: 4, lineCap: .round)
                 )
             }
-            context.fill(
-                Path(ellipseIn: CGRect(x: center.x - 7, y: center.y - 7, width: 14, height: 14)),
-                with: .color(MacTheme.tuneColor(cents))
-            )
+            context.dialHub(at: center, radius: 7, tint: MacTheme.tuneColor(measuredCents))
         }
         .accessibilityLabel(
-            cents.map { String(format: "偏差 %+.1f 音分", $0) } ?? "等待音高"
+            measuredCents.map { String(format: "偏差 %+.1f 音分", $0) } ?? "等待音高"
         )
     }
 }

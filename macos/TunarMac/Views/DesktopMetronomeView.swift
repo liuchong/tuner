@@ -218,7 +218,7 @@ private struct MacMetronomePresetSheet: View {
             }
             HStack {
                 TextField("输入预设名称", text: $newName)
-                    .textFieldStyle(.roundedBorder)
+                    .textFieldStyle(LumenTextFieldStyle())
                 Button("保存当前") {
                     if vm.saveCurrentAsPreset(name: newName) {
                         newName = ""
@@ -259,7 +259,7 @@ private struct MacMetronomePresetSheet: View {
                         if editingId == preset.id {
                             HStack {
                                 TextField("新名称", text: $renameText)
-                                    .textFieldStyle(.roundedBorder)
+                                    .textFieldStyle(LumenTextFieldStyle())
                                 Button("确定") {
                                     if vm.renamePreset(id: preset.id, newName: renameText) {
                                         editingId = nil

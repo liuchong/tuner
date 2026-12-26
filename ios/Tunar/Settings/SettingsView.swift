@@ -171,6 +171,10 @@ struct SettingsView: View {
                     .pickerStyle(.segmented)
                 }
 
+                SectionView(title: "应用版本") {
+                    SettingLabel(AppBuild.label)
+                }
+
                 SectionView(title: "隐私与声学说明") {
                     SettingLabel(
                         "纯端侧音频处理",
@@ -181,7 +185,7 @@ struct SettingsView: View {
             .padding(Lumen.Spacing.page)
             .animation(.easeInOut(duration: 0.2), value: settings.proMode)
         }
-        .background(palette.bgCanvas.ignoresSafeArea())
+        .background { AuroraBackground(tuneCents: nil) { Color.clear } }
     }
 }
 

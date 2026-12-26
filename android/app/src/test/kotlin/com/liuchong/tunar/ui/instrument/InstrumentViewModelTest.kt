@@ -245,6 +245,18 @@ class InstrumentViewModelTest {
         )
 
     @Test
+    fun `真实音分控制准音判定而平滑频率只控制指针`() {
+        val vm = makeVm()
+        stream.emitEvent(event(110.0), measured = 111.0)
+        val live = vm.uiState.value
+        assertTrue(live.centsToTarget!! > 15f)
+        assertEquals(0f, live.needleCents!!, 0.001f)
+        assertTrue(!live.strings[4].inTune)
+        stream.emitEvent(event(110.0), signalState = SignalState.HOLDING, isHeld = true)
+        assertEquals(live.centsToTarget, vm.uiState.value.centsToTarget)
+    }
+
+    @Test
     fun `初始化加载乐器列表与默认吉他定弦`() {
         val vm = makeVm()
         val s = vm.uiState.value

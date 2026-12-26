@@ -162,6 +162,10 @@ struct DesktopSettingsView: View {
                                 }
                             }
                             Divider()
+                            settingsRow(title: "应用版本") {
+                                Text(AppBuild.label).monospacedDigit()
+                            }
+                            Divider()
                             settingsRow(title: "隐私与声学说明") {
                                 Text("麦克风拾音、音高分析与练习记录仅保存在本地设备；所有声学参考音仅作校准和教学演示用途。")
                                     .font(.caption)

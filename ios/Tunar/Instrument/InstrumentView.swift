@@ -21,58 +21,24 @@ struct InstrumentView: View {
                         selectedId: vm.instrumentId,
                         onSelect: vm.selectInstrument
                     )
+                    .frame(maxWidth: 640)
 
-                    controlRow
-
-                    HStack {
-                        Spacer(minLength: 0)
-                        Button {
-                            vm.stopPreviewTone()
-                            if vm.kind == .wind, let note = vm.scaleDiagramNote {
-                                practice.lockInstrument(
-                                    midi: note.midi,
-                                    instrumentId: vm.instrumentId,
-                                    variantId: vm.variantId,
-                                    fingeringId: note.id
-                                )
-                            } else if let item = vm.strings.first(where: { $0.index - 1 == vm.selectedStringIndex })
-                                ?? vm.strings.first(where: \.active)
-                                ?? vm.strings.first {
-                                practice.lockInstrument(
-                                    midi: item.midi,
-                                    instrumentId: vm.instrumentId,
-                                    variantId: vm.tuningId,
-                                    fingeringId: nil
-                                )
+                    if geometry.size.width >= 792 && geometry.size.width > geometry.size.height {
+                        HStack(spacing: 28) {
+                            VStack(spacing: Lumen.Spacing.md) {
+                                controlRow
+                                instrumentPanel
                             }
-                            showingPractice = true
-                        } label: {
-                            Label("设为目标 · 练音", systemImage: "scope")
-                                .font(Lumen.caption)
-                                .foregroundStyle(palette.accent)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 5)
-                                .background(palette.accent.opacity(0.12), in: Capsule())
+                            VStack(spacing: 16) {
+                                meter(height: 220)
+                            }
+                            .frame(width: min(420, geometry.size.width * 0.38))
                         }
-                        .buttonStyle(.plain)
+                    } else {
+                        controlRow
+                        instrumentPanel
+                        meter(height: dialHeight(total: geometry.size.height))
                     }
-
-                    figureArea
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .layoutPriority(1)
-
-                    TargetReadout(
-                        targetName: readoutTarget,
-                        placeholder: vm.kind == .wind ? "按指法吹奏" : "自动识别",
-                        cents: vm.centsToTarget
-                    )
-
-                    HaloDial(
-                        cents: vm.centsToTarget != nil ? animatedCents : nil,
-                        clarity: 1
-                    )
-                    .frame(height: dialHeight(total: geometry.size.height))
-                    .opacity(vm.centsToTarget == nil ? 1 : 0.35 + Double(vm.displayStrength) * 0.65)
                 }
                 .padding(.horizontal, Lumen.Spacing.xl - 4)
                 .padding(.top, Lumen.Spacing.sm)
@@ -99,11 +65,55 @@ struct InstrumentView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { vm.stopPreviewTone() }
         }
-        .onChange(of: vm.centsToTarget) { _, newValue in
+        .onChange(of: vm.needleCents) { _, newValue in
             withAnimation(.easeOut(duration: NeedlePresentation.followDuration)) {
                 animatedCents = NeedlePresentation.clampedCents(newValue ?? 0)
             }
         }
+    }
+
+    private var instrumentPanel: some View {
+        figureArea
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .layoutPriority(1)
+    }
+
+    @ViewBuilder
+    private func meter(height: CGFloat) -> some View {
+        TargetReadout(
+            targetName: readoutTarget,
+            placeholder: vm.kind == .wind ? "按指法吹奏" : "自动识别",
+            cents: vm.centsToTarget,
+            onPractice: {
+                vm.stopPreviewTone()
+                if vm.kind == .wind, let note = vm.scaleDiagramNote {
+                    practice.lockInstrument(
+                        midi: note.midi,
+                        instrumentId: vm.instrumentId,
+                        variantId: vm.variantId,
+                        fingeringId: note.id
+                    )
+                } else if let item = vm.strings.first(where: { $0.index - 1 == vm.selectedStringIndex })
+                    ?? vm.strings.first(where: \.active)
+                    ?? vm.strings.first {
+                    practice.lockInstrument(
+                        midi: item.midi,
+                        instrumentId: vm.instrumentId,
+                        variantId: vm.tuningId,
+                        fingeringId: nil
+                    )
+                }
+                showingPractice = true
+            }
+        )
+
+        HaloDial(
+            cents: vm.centsToTarget != nil ? animatedCents : nil,
+            measuredCents: vm.centsToTarget,
+            clarity: 1
+        )
+        .frame(height: height)
+        .opacity(vm.centsToTarget == nil ? 1 : 0.35 + Double(vm.displayStrength) * 0.65)
     }
 
     /// 表盘随屏高伸缩；管乐指法表更高，表盘让出一部分空间。
@@ -393,6 +403,7 @@ struct TargetReadout: View {
     let targetName: String?
     let placeholder: String
     let cents: Float?
+    let onPractice: () -> Void
 
     var body: some View {
         let color = cents.map { Lumen.tuneColor(of: $0, palette) } ?? palette.inkSecondary
@@ -414,6 +425,15 @@ struct TargetReadout: View {
                 }
             }
             Spacer(minLength: 0)
+            Button("练音", action: onPractice)
+                .font(Lumen.caption)
+                .foregroundStyle(palette.accent)
+                .padding(.horizontal, 16)
+                .frame(height: 40)
+                .background(palette.accent.opacity(0.10), in: Capsule())
+                .contentShape(Capsule())
+                .buttonStyle(.plain)
+                .accessibilityLabel("设为目标并练音")
             if let cents {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     Text(String(format: "%+.1f", cents))

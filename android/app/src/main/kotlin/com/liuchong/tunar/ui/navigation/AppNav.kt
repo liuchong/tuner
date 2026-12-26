@@ -45,6 +45,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.liuchong.tunar.ui.common.AuroraBackground
 import com.liuchong.tunar.ui.instrument.InstrumentScreen
 import com.liuchong.tunar.ui.metronome.MetronomeScreen
 import com.liuchong.tunar.ui.settings.SettingsScreen
@@ -153,14 +154,20 @@ fun AppNav() {
                 composable("practice") { PracticeWorkspaceScreen(practice, onBack = { navController.popBackStack() }, onAnalysis = {
                     navController.navigate(AppTab.SPECTRUM.route) { launchSingleTop = true }
                 }) }
-                composable(AppTab.SPECTRUM.route) { ProfessionalSpectrumScreen() }
+                composable(AppTab.SPECTRUM.route) {
+                    AuroraBackground(null) { ProfessionalSpectrumScreen() }
+                }
                 composable(AppTab.METRONOME.route) { MetronomeScreen() }
                 composable(AppTab.SETTINGS.route) {
-                    SettingsScreen(onOpenTools = {
-                        navController.navigate(TOOLS_ROUTE) { launchSingleTop = true }
-                    })
+                    AuroraBackground(null) {
+                        SettingsScreen(onOpenTools = {
+                            navController.navigate(TOOLS_ROUTE) { launchSingleTop = true }
+                        })
+                    }
                 }
-                composable(TOOLS_ROUTE) { ToolsScreen(onBack = navController::popBackStack) }
+                composable(TOOLS_ROUTE) {
+                    AuroraBackground(null) { ToolsScreen(onBack = navController::popBackStack) }
+                }
             }
             AdBannerSlot(store = entitlementStore, isEnglish = isEnglish)
         }

@@ -170,6 +170,8 @@ final class InstrumentViewModel: ObservableObject {
 
     // 共享调音状态
     @Published private(set) var centsToTarget: Float?
+    @Published private(set) var needleCents: Float?
+    private var displayFrequency: Double?
     @Published private(set) var targetNoteName: String?
     @Published private(set) var signalState: SignalState = .quiet
     @Published private(set) var displayStrength: Float = 0
@@ -243,7 +245,9 @@ final class InstrumentViewModel: ObservableObject {
                 self.displayStrength = frame.displayStrength
                 self.isHeld = frame.isHeld
                 if let ev = frame.tuner {
-                    self.onEvent(ev)
+                    let held = frame.isHeld ? self.lastDetectedFrequency : nil
+                    self.displayFrequency = ev.freqHz
+                    self.onEvent(frame.measuredFreqHz ?? held ?? ev.freqHz)
                 } else {
                     self.clearReading()
                 }
@@ -602,8 +606,7 @@ final class InstrumentViewModel: ObservableObject {
         }
     }
 
-    private func onEvent(_ event: TunarEvent) {
-        let frequency = event.freqHz
+    private func onEvent(_ frequency: Double) {
         lastDetectedFrequency = frequency
         switch kind {
         case .string:
@@ -633,6 +636,7 @@ final class InstrumentViewModel: ObservableObject {
             return item
         }
         centsToTarget = Float(cents[activeIndex])
+        needleCents = CorePresets.centsBetween(freq: displayFrequency ?? frequency, target: strings[activeIndex].freqHz).map { Float($0) }
         targetNoteName = strings[activeIndex].noteName
     }
 
@@ -657,12 +661,15 @@ final class InstrumentViewModel: ObservableObject {
             return note
         }
         centsToTarget = Float(cents[nearest])
+        needleCents = CorePresets.centsBetween(freq: displayFrequency ?? frequency, target: targetNotes[nearest].freqHz).map { Float($0) }
         targetNoteName = targetNotes[nearest].noteName
     }
 
     private func clearReading() {
         lastDetectedFrequency = nil
         centsToTarget = nil
+        needleCents = nil
+        displayFrequency = nil
         targetNoteName = nil
         strings = strings.map {
             var item = $0

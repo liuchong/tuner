@@ -1,6 +1,71 @@
 import SwiftUI
 
-/// 乐器线稿配色。iOS 从 Lumen 调色板取值，macOS 从系统语义色取值，线稿本身不依赖主题环境。
+extension GraphicsContext {
+    /// 表针轴心与节拍配重的共用光源，保留状态色。
+    func dialHub(at center: CGPoint, radius: CGFloat, tint: Color, opacity: Double = 1) {
+        let disc = Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius,
+                                         width: radius * 2, height: radius * 2))
+        fill(disc, with: .color(tint.opacity(opacity)))
+        let light = CGPoint(x: center.x - radius * 0.33, y: center.y - radius * 0.4)
+        let colors: [Color] = [.white.opacity(0.56 * opacity), .clear, .black.opacity(0.24 * opacity)]
+        fill(disc, with: .radialGradient(Gradient(colors: colors), center: light, startRadius: 0, endRadius: radius * 1.45))
+    }
+}
+
+// 材质局限在物体内，状态色与整套调音界面共用。
+private enum Finish {
+    case rosewood, koa, lacquer, goldBamboo, purpleBamboo, rootBamboo, steel
+    static let pearl = rgb(0xFFE8BD)
+    static let recess = rgb(0x28191E)
+
+    static func rgb(_ hex: UInt32) -> Color {
+        Color(red: Double(hex >> 16) / 255, green: Double((hex >> 8) & 255) / 255, blue: Double(hex & 255) / 255)
+    }
+
+    var colors: [UInt32] {
+        switch self {
+        case .rosewood: [0x41202A, 0x87422F, 0xA95D3E, 0x76352A, 0x54232A, 0x341C23]
+        case .koa: [0x66331D, 0xB15D28, 0xE3984E, 0xBA642F, 0x8D4224, 0x532619]
+        case .lacquer: [0x341D21, 0x72342F, 0x462329, 0x241922, 0x17141C, 0x532625]
+        case .goldBamboo: [0x855022, 0xD99745, 0xFFE298, 0xEAB359, 0xBD752C, 0x72411B]
+        case .purpleBamboo: [0x261925, 0x573440, 0x976060, 0x5D3440, 0x402433, 0x211725]
+        case .rootBamboo: [0x6F391E, 0xC07F40, 0xF0C783, 0xCC9456, 0xAD6435, 0x5C301E]
+        case .steel: [0x565368, 0xFFF8DD, 0xC8CBD3, 0x686C80, 0xF6EEE2, 0x787684]
+        }
+    }
+}
+
+private extension GraphicsContext {
+    func material(_ shape: Path, _ finish: Finish, grain: Int = 0) {
+        let b = shape.boundingRect
+        let horizontal = finish == .lacquer
+        let end = CGPoint(x: horizontal ? b.minX : b.maxX, y: horizontal || finish == .steel ? b.maxY : b.minY)
+        fill(shape.offsetBy(dx: 0.7, dy: 1.5), with: .color(.black.opacity(0.19)))
+        fill(shape, with: .linearGradient(Gradient(colors: finish.colors.map(Finish.rgb)), startPoint: b.origin, endPoint: end))
+        guard grain > 0 else { return }
+        var clipped = self
+        clipped.clip(to: shape)
+        func point(_ across: CGFloat, _ along: CGFloat) -> CGPoint {
+            CGPoint(x: b.minX + b.width * (horizontal ? along : across),
+                    y: b.minY + b.height * (horizontal ? across : along))
+        }
+        for i in 1...grain {
+            let u = (CGFloat(i) + 0.32 * sin(CGFloat(i) * 3.7)) / CGFloat(grain + 1)
+            let bend = 0.034 * sin(CGFloat(i) * 1.8)
+            var fiber = Path()
+            fiber.move(to: point(u, 0))
+            fiber.addCurve(to: point(u + bend * 0.5, 1), control1: point(u + bend, 0.32), control2: point(u - bend, 0.67))
+            clipped.stroke(fiber, with: .color(i % 3 == 0 ? Color.white.opacity(0.14) : .black.opacity(0.12)),
+                           lineWidth: i % 4 == 0 ? 0.8 : 0.38)
+        }
+        clipped.stroke(shape, with: .color(Finish.pearl.opacity(0.42)), lineWidth: 3.4)
+    }
+}
+
+private let pearl = Finish.pearl
+private let recess = Finish.recess
+
+/// 轮廓、引导与指法配色。
 struct FigureInk {
     /// 线稿主描边。
     var line: Color
@@ -190,22 +255,16 @@ struct HeadstockLayout: Sendable {
         neckHalfWidth: 12,
         outline: { path in
             path.move(to: CGPoint(x: 37, y: 125))
-            path.addCurve(
-                to: CGPoint(x: 17, y: 70),
-                control1: CGPoint(x: 30, y: 112),
-                control2: CGPoint(x: 18, y: 96)
-            )
-            path.addLine(to: CGPoint(x: 16, y: 26))
-            path.addQuadCurve(to: CGPoint(x: 30, y: 11), control: CGPoint(x: 16, y: 12))
-            path.addQuadCurve(to: CGPoint(x: 50, y: 17), control: CGPoint(x: 44, y: 10))
-            path.addQuadCurve(to: CGPoint(x: 70, y: 11), control: CGPoint(x: 56, y: 10))
-            path.addQuadCurve(to: CGPoint(x: 84, y: 26), control: CGPoint(x: 84, y: 12))
-            path.addLine(to: CGPoint(x: 83, y: 70))
-            path.addCurve(
-                to: CGPoint(x: 63, y: 125),
-                control1: CGPoint(x: 82, y: 96),
-                control2: CGPoint(x: 70, y: 112)
-            )
+            path.addCurve(to: CGPoint(x: 21, y: 106), control1: CGPoint(x: 35, y: 114), control2: CGPoint(x: 25, y: 112))
+            path.addCurve(to: CGPoint(x: 20, y: 65), control1: CGPoint(x: 17, y: 101), control2: CGPoint(x: 20, y: 86))
+            path.addLine(to: CGPoint(x: 15, y: 24))
+            path.addQuadCurve(to: CGPoint(x: 16, y: 13), control: CGPoint(x: 12, y: 18))
+            path.addCurve(to: CGPoint(x: 50, y: 6), control1: CGPoint(x: 27, y: 19), control2: CGPoint(x: 37, y: 10))
+            path.addCurve(to: CGPoint(x: 84, y: 13), control1: CGPoint(x: 63, y: 10), control2: CGPoint(x: 73, y: 19))
+            path.addQuadCurve(to: CGPoint(x: 85, y: 24), control: CGPoint(x: 88, y: 18))
+            path.addLine(to: CGPoint(x: 80, y: 65))
+            path.addCurve(to: CGPoint(x: 79, y: 106), control1: CGPoint(x: 80, y: 86), control2: CGPoint(x: 83, y: 101))
+            path.addCurve(to: CGPoint(x: 63, y: 125), control1: CGPoint(x: 75, y: 112), control2: CGPoint(x: 65, y: 114))
             path.closeSubpath()
         }
     )
@@ -224,29 +283,13 @@ struct HeadstockLayout: Sendable {
         neckHalfWidth: 12,
         outline: { path in
             path.move(to: CGPoint(x: 37, y: 125))
-            path.addQuadCurve(to: CGPoint(x: 21, y: 108), control: CGPoint(x: 22, y: 121))
-            path.addLine(to: CGPoint(x: 21, y: 22))
-            path.addQuadCurve(to: CGPoint(x: 36, y: 8), control: CGPoint(x: 21, y: 8))
-            path.addCurve(
-                to: CGPoint(x: 76, y: 26),
-                control1: CGPoint(x: 56, y: 8),
-                control2: CGPoint(x: 74, y: 14)
-            )
-            path.addCurve(
-                to: CGPoint(x: 58, y: 58),
-                control1: CGPoint(x: 78, y: 38),
-                control2: CGPoint(x: 62, y: 46)
-            )
-            path.addCurve(
-                to: CGPoint(x: 66, y: 86),
-                control1: CGPoint(x: 55, y: 68),
-                control2: CGPoint(x: 62, y: 76)
-            )
-            path.addCurve(
-                to: CGPoint(x: 63, y: 125),
-                control1: CGPoint(x: 70, y: 96),
-                control2: CGPoint(x: 66, y: 112)
-            )
+            path.addQuadCurve(to: CGPoint(x: 20, y: 110), control: CGPoint(x: 21, y: 124))
+            path.addLine(to: CGPoint(x: 20, y: 22))
+            path.addQuadCurve(to: CGPoint(x: 35, y: 5), control: CGPoint(x: 20, y: 5))
+            path.addCurve(to: CGPoint(x: 80, y: 28), control1: CGPoint(x: 52, y: 5), control2: CGPoint(x: 80, y: 10))
+            path.addCurve(to: CGPoint(x: 56, y: 58), control1: CGPoint(x: 80, y: 47), control2: CGPoint(x: 58, y: 43))
+            path.addCurve(to: CGPoint(x: 72, y: 93), control1: CGPoint(x: 54, y: 73), control2: CGPoint(x: 74, y: 81))
+            path.addCurve(to: CGPoint(x: 63, y: 125), control1: CGPoint(x: 71, y: 104), control2: CGPoint(x: 61, y: 110))
             path.closeSubpath()
         }
     )
@@ -263,21 +306,14 @@ struct HeadstockLayout: Sendable {
         neckHalfWidth: 10,
         outline: { path in
             path.move(to: CGPoint(x: 39, y: 125))
-            path.addCurve(
-                to: CGPoint(x: 24, y: 92),
-                control1: CGPoint(x: 32, y: 116),
-                control2: CGPoint(x: 24, y: 106)
-            )
-            path.addLine(to: CGPoint(x: 24, y: 44))
-            path.addQuadCurve(to: CGPoint(x: 38, y: 30), control: CGPoint(x: 24, y: 30))
-            path.addQuadCurve(to: CGPoint(x: 62, y: 30), control: CGPoint(x: 50, y: 38))
-            path.addQuadCurve(to: CGPoint(x: 76, y: 44), control: CGPoint(x: 76, y: 30))
-            path.addLine(to: CGPoint(x: 76, y: 92))
-            path.addCurve(
-                to: CGPoint(x: 61, y: 125),
-                control1: CGPoint(x: 76, y: 106),
-                control2: CGPoint(x: 68, y: 116)
-            )
+            path.addCurve(to: CGPoint(x: 23, y: 95), control1: CGPoint(x: 36, y: 111), control2: CGPoint(x: 23, y: 113))
+            path.addLine(to: CGPoint(x: 19, y: 43))
+            path.addQuadCurve(to: CGPoint(x: 29, y: 32), control: CGPoint(x: 19, y: 32))
+            path.addCurve(to: CGPoint(x: 50, y: 21), control1: CGPoint(x: 40, y: 32), control2: CGPoint(x: 40, y: 21))
+            path.addCurve(to: CGPoint(x: 71, y: 32), control1: CGPoint(x: 60, y: 21), control2: CGPoint(x: 60, y: 32))
+            path.addQuadCurve(to: CGPoint(x: 81, y: 43), control: CGPoint(x: 81, y: 32))
+            path.addLine(to: CGPoint(x: 77, y: 95))
+            path.addCurve(to: CGPoint(x: 61, y: 125), control1: CGPoint(x: 77, y: 113), control2: CGPoint(x: 64, y: 111))
             path.closeSubpath()
         }
     )
@@ -331,35 +367,36 @@ struct HeadstockFigure: View {
         let neck = t.path { p in
             p.addRect(CGRect(x: neckLeft, y: nutY, width: neckRight - neckLeft, height: 160 - nutY))
         }
-        ctx.fill(neck, with: .color(ink.surface))
+        ctx.material(neck, .lacquer, grain: 10)
         ctx.stroke(neck, with: .color(ink.line), lineWidth: lineWidth)
         let fret = t.path { p in
             p.move(to: CGPoint(x: neckLeft, y: 148))
             p.addLine(to: CGPoint(x: neckRight, y: 148))
         }
-        ctx.stroke(fret, with: .color(ink.lineFaint), lineWidth: max(1, s * 0.6))
+        ctx.stroke(fret, with: .color(pearl.opacity(0.65)), lineWidth: max(1, s * 0.6))
 
         // 旋钮与轴杆先画，琴头填充会盖住轴杆在琴头内的部分。
         for peg in layout.pegs {
             let state = state(of: peg.stringNumber)
             let key = layout.keyCenter(peg)
+            let side: CGFloat = peg.keySide == .left ? 1 : -1
             let shaft = t.path { p in
-                p.move(to: peg.post)
-                p.addLine(to: key)
+                p.addRoundedRect(in: CGRect(x: min(key.x, peg.post.x), y: key.y - 1.8,
+                                            width: abs(key.x - peg.post.x), height: 3.6),
+                                 cornerSize: CGSize(width: 0.9, height: 0.9))
+                p.addRoundedRect(in: CGRect(x: key.x + side * 7 - 1.6, y: key.y - 3, width: 3.2, height: 6),
+                                 cornerSize: CGSize(width: 0.7, height: 0.7))
             }
-            ctx.stroke(shaft, with: .color(ink.line), lineWidth: max(1.5, s * 1.4))
+            ctx.material(shaft, .steel)
             let knob = t.path { p in
-                p.addRoundedRect(
-                    in: CGRect(
-                        x: key.x - HeadstockLayout.keyHalfWidth,
-                        y: key.y - 5,
-                        width: HeadstockLayout.keyHalfWidth * 2,
-                        height: 10
-                    ),
-                    cornerSize: CGSize(width: 2.6, height: 2.6)
-                )
+                func point(_ u: CGFloat, _ v: CGFloat) -> CGPoint { CGPoint(x: key.x + u * side, y: key.y + v) }
+                p.move(to: point(-4, -5))
+                p.addQuadCurve(to: point(3, -6), control: point(-3, -9))
+                p.addQuadCurve(to: point(3, 6), control: point(6, 0))
+                p.addQuadCurve(to: point(-4, 5), control: point(-3, 9))
+                p.closeSubpath()
             }
-            ctx.fill(knob, with: .color(state.isHighlighted ? state.color(ink).opacity(0.22) : ink.surface))
+            ctx.material(knob, .steel)
             ctx.stroke(
                 knob,
                 with: .color(state.isHighlighted ? state.color(ink) : ink.line),
@@ -368,8 +405,21 @@ struct HeadstockFigure: View {
         }
 
         let head = t.path(layout.outline)
-        ctx.fill(head, with: .color(ink.surface))
-        ctx.stroke(head, with: .color(ink.line), style: StrokeStyle(lineWidth: lineWidth * 1.2, lineJoin: .round))
+        ctx.fill(head.offsetBy(dx: s * 0.8, dy: s * 2.4), with: .color(recess))
+        ctx.material(head, layout.stringCount == 4 ? .koa : .rosewood, grain: 30)
+        ctx.stroke(head, with: .color(recess), style: StrokeStyle(lineWidth: lineWidth * 0.65, lineJoin: .round))
+        let y: CGFloat = layout.stringCount == 4 ? 44 : 26
+        let x: CGFloat = layout.pegs.allSatisfy { $0.keySide == .left } ? 51 : 50
+        let inlay = t.path { p in
+            p.move(to: CGPoint(x: x, y: y - 5))
+            p.addLine(to: CGPoint(x: x + 3, y: y))
+            p.addLine(to: CGPoint(x: x, y: y + 5))
+            p.addLine(to: CGPoint(x: x - 3, y: y))
+            p.closeSubpath()
+            p.addEllipse(in: CGRect(x: x - 7, y: y - 1, width: 2, height: 2))
+            p.addEllipse(in: CGRect(x: x + 5, y: y - 1, width: 2, height: 2))
+        }
+        ctx.fill(inlay, with: .color(pearl))
 
         let nut = t.path { p in
             p.addRoundedRect(
@@ -377,7 +427,7 @@ struct HeadstockFigure: View {
                 cornerSize: CGSize(width: 1, height: 1)
             )
         }
-        ctx.fill(nut, with: .color(ink.line))
+        ctx.fill(nut, with: .color(pearl))
 
         // 常态弦先画，高亮弦后画，避免被相邻弦压住。
         let ordered = layout.pegs.sorted { state(of: $0.stringNumber).isHighlighted == false && state(of: $1.stringNumber).isHighlighted }
@@ -390,12 +440,13 @@ struct HeadstockFigure: View {
                 p.addLine(to: CGPoint(x: x, y: nutY))
                 p.addLine(to: layout.attachPoint(peg))
             }
+            ctx.stroke(string, with: .color(.black.opacity(0.6)), lineWidth: gauge + 1)
             if state.isHighlighted {
                 ctx.stroke(string, with: .color(state.color(ink).opacity(0.22)), lineWidth: gauge + 6)
             }
             ctx.stroke(
                 string,
-                with: .color(state.isHighlighted ? state.color(ink) : ink.inkFaint),
+                with: .color(state.isHighlighted ? state.color(ink) : pearl),
                 style: StrokeStyle(lineWidth: state.isHighlighted ? gauge + 1.4 : gauge, lineCap: .round, lineJoin: .round)
             )
         }
@@ -406,13 +457,15 @@ struct HeadstockFigure: View {
             let bushing = t.path { p in
                 p.addEllipse(in: CGRect(x: peg.post.x - r, y: peg.post.y - r, width: r * 2, height: r * 2))
             }
-            ctx.fill(bushing, with: .color(ink.surface))
+            ctx.material(bushing, .steel)
             ctx.stroke(bushing, with: .color(state.isHighlighted ? state.color(ink) : ink.line), lineWidth: lineWidth)
             let pr = HeadstockLayout.postRadius
             let post = t.path { p in
                 p.addEllipse(in: CGRect(x: peg.post.x - pr, y: peg.post.y - pr, width: pr * 2, height: pr * 2))
             }
-            ctx.fill(post, with: .color(state.isHighlighted ? state.color(ink) : ink.inkFaint))
+            ctx.fill(post, with: .color(state.isHighlighted ? state.color(ink) : recess))
+            let glint = CGRect(x: peg.post.x - r * 0.31, y: peg.post.y - r * 0.36, width: r * 0.34, height: r * 0.34)
+            ctx.fill(t.path { $0.addEllipse(in: glint) }, with: .color(.white.opacity(0.82)))
         }
     }
 
@@ -639,36 +692,36 @@ enum GuqinGeometry {
 
     /// 仲尼式：项、腰各有一处方折内收。
     static func outline(_ path: inout Path) {
-        path.move(to: CGPoint(x: 4, y: 18))
-        path.addLine(to: CGPoint(x: 70, y: 13))
-        path.addLine(to: CGPoint(x: 72, y: 16))
-        path.addLine(to: CGPoint(x: 82, y: 16))
-        path.addLine(to: CGPoint(x: 84, y: 12.5))
-        path.addLine(to: CGPoint(x: 250, y: 10))
-        path.addQuadCurve(to: CGPoint(x: 256, y: 15), control: CGPoint(x: 253, y: 15))
-        path.addLine(to: CGPoint(x: 258, y: 15))
-        path.addQuadCurve(to: CGPoint(x: 263, y: 9), control: CGPoint(x: 261, y: 15))
-        path.addLine(to: CGPoint(x: 290, y: 9))
-        path.addQuadCurve(to: CGPoint(x: 297, y: 20), control: CGPoint(x: 297, y: 9))
-        path.addLine(to: CGPoint(x: 297, y: 60))
-        path.addQuadCurve(to: CGPoint(x: 290, y: 71), control: CGPoint(x: 297, y: 71))
-        path.addLine(to: CGPoint(x: 263, y: 71))
-        path.addQuadCurve(to: CGPoint(x: 258, y: 65), control: CGPoint(x: 261, y: 65))
-        path.addLine(to: CGPoint(x: 256, y: 65))
-        path.addQuadCurve(to: CGPoint(x: 250, y: 70), control: CGPoint(x: 253, y: 65))
-        path.addLine(to: CGPoint(x: 84, y: 67.5))
-        path.addLine(to: CGPoint(x: 82, y: 64))
-        path.addLine(to: CGPoint(x: 72, y: 64))
-        path.addLine(to: CGPoint(x: 70, y: 67))
-        path.addLine(to: CGPoint(x: 4, y: 62))
-        path.addQuadCurve(to: CGPoint(x: 1, y: 58), control: CGPoint(x: 1, y: 62))
-        path.addLine(to: CGPoint(x: 1, y: 22))
-        path.addQuadCurve(to: CGPoint(x: 4, y: 18), control: CGPoint(x: 1, y: 18))
+        path.move(to: CGPoint(x: 5, y: 17))
+        path.addLine(to: CGPoint(x: 62, y: 11))
+        path.addQuadCurve(to: CGPoint(x: 69, y: 16), control: CGPoint(x: 67, y: 11))
+        path.addLine(to: CGPoint(x: 86, y: 16))
+        path.addLine(to: CGPoint(x: 88, y: 10))
+        path.addLine(to: CGPoint(x: 233, y: 7))
+        path.addQuadCurve(to: CGPoint(x: 248, y: 15), control: CGPoint(x: 244, y: 7))
+        path.addLine(to: CGPoint(x: 257, y: 15))
+        path.addLine(to: CGPoint(x: 261, y: 7))
+        path.addLine(to: CGPoint(x: 290, y: 7))
+        path.addQuadCurve(to: CGPoint(x: 298, y: 18), control: CGPoint(x: 298, y: 7))
+        path.addLine(to: CGPoint(x: 298, y: 62))
+        path.addQuadCurve(to: CGPoint(x: 290, y: 73), control: CGPoint(x: 298, y: 73))
+        path.addLine(to: CGPoint(x: 261, y: 73))
+        path.addLine(to: CGPoint(x: 257, y: 65))
+        path.addLine(to: CGPoint(x: 248, y: 65))
+        path.addQuadCurve(to: CGPoint(x: 233, y: 73), control: CGPoint(x: 244, y: 73))
+        path.addLine(to: CGPoint(x: 88, y: 70))
+        path.addLine(to: CGPoint(x: 86, y: 65))
+        path.addLine(to: CGPoint(x: 69, y: 65))
+        path.addQuadCurve(to: CGPoint(x: 62, y: 69), control: CGPoint(x: 67, y: 69))
+        path.addLine(to: CGPoint(x: 5, y: 63))
+        path.addQuadCurve(to: CGPoint(x: 1, y: 59), control: CGPoint(x: 1, y: 63))
+        path.addLine(to: CGPoint(x: 1, y: 21))
+        path.addQuadCurve(to: CGPoint(x: 5, y: 17), control: CGPoint(x: 1, y: 17))
         path.closeSubpath()
     }
 }
 
-/// 古琴线稿：当前弦加粗高亮；点按或沿琴面滑动即选中最近的弦。
+/// 古琴图：当前弦加粗高亮；点按或沿琴面滑动即选中最近的弦。
 struct GuqinFigure: View {
     let strings: [StringItemUi]
     let selectedIndex: Int?
@@ -718,16 +771,22 @@ struct GuqinFigure: View {
         let s = t.scale
         let lineWidth = max(1.2, s * 1.0)
         let body = t.path(GuqinGeometry.outline)
-        ctx.fill(body, with: .color(ink.surface))
+        ctx.fill(body.offsetBy(dx: 0, dy: s * 4), with: .color(recess))
+        ctx.material(body, .lacquer, grain: 19)
+        var rim = ctx
+        rim.clip(to: body)
+        rim.stroke(body, with: .color(pearl.opacity(0.40)), lineWidth: s * 2.4)
         ctx.stroke(body, with: .color(ink.line), style: StrokeStyle(lineWidth: lineWidth * 1.2, lineJoin: .round))
 
         let bridge = t.path { p in
-            p.addRoundedRect(
-                in: CGRect(x: GuqinGeometry.bridgeX - 2.5, y: 13, width: 5, height: 54),
-                cornerSize: CGSize(width: 2, height: 2)
-            )
+            p.move(to: CGPoint(x: 262, y: 11))
+            p.addQuadCurve(to: CGPoint(x: 271, y: 13), control: CGPoint(x: 269, y: 7))
+            p.addQuadCurve(to: CGPoint(x: 271, y: 67), control: CGPoint(x: 268, y: 40))
+            p.addQuadCurve(to: CGPoint(x: 262, y: 69), control: CGPoint(x: 269, y: 73))
+            p.addQuadCurve(to: CGPoint(x: 262, y: 11), control: CGPoint(x: 265, y: 40))
+            p.closeSubpath()
         }
-        ctx.fill(bridge, with: .color(ink.surface))
+        ctx.material(bridge, .koa)
         ctx.stroke(bridge, with: .color(ink.line), lineWidth: lineWidth)
         let tail = t.path { p in
             p.addRoundedRect(
@@ -743,7 +802,7 @@ struct GuqinFigure: View {
             let hui = t.path { p in
                 p.addEllipse(in: CGRect(x: x - r, y: GuqinGeometry.huiY(x: x) - r, width: r * 2, height: r * 2))
             }
-            ctx.fill(hui, with: .color(ink.inkFaint))
+            ctx.fill(hui, with: .color(pearl))
         }
 
         let count = strings.count
@@ -764,11 +823,11 @@ struct GuqinFigure: View {
                 ctx.stroke(string, with: .color(state.color(ink).opacity(0.2)), lineWidth: gauge + 7)
                 ctx.stroke(string, with: .color(state.color(ink)), style: StrokeStyle(lineWidth: gauge + 1.8, lineCap: .round))
             } else {
-                ctx.stroke(string, with: .color(ink.ink.opacity(0.55)), style: StrokeStyle(lineWidth: gauge, lineCap: .round))
+                ctx.stroke(string, with: .color(pearl.opacity(0.86)), style: StrokeStyle(lineWidth: gauge, lineCap: .round))
             }
             let label = Text("\(index + 1)")
                 .font(.system(size: max(8, 7 * s), weight: state.isHighlighted ? .bold : .medium))
-                .foregroundColor(state.isHighlighted ? state.color(ink) : ink.inkFaint)
+                .foregroundColor(state.isHighlighted ? state.color(ink) : pearl)
             ctx.draw(label, at: t.point(283, to.y), anchor: .center)
         }
     }
@@ -869,6 +928,18 @@ struct WindTubeFigure: View {
         }
     }
 
+    private func tubeRing(_ ctx: GraphicsContext, x: CGFloat, y: CGFloat, width: CGFloat, height: CGFloat, finish: Finish) {
+        let half = width * 0.55
+        var ring = Path()
+        ring.move(to: CGPoint(x: x - half, y: y - height / 2))
+        ring.addQuadCurve(to: CGPoint(x: x + half, y: y - height / 2), control: CGPoint(x: x, y: y))
+        ring.addLine(to: CGPoint(x: x + half, y: y + height / 2))
+        ring.addQuadCurve(to: CGPoint(x: x - half, y: y + height / 2), control: CGPoint(x: x, y: y + height))
+        ring.closeSubpath()
+        ctx.material(ring, finish)
+        ctx.stroke(ring, with: .color(recess.opacity(0.68)), lineWidth: 0.55)
+    }
+
     private func drawXiao(_ ctx: GraphicsContext, size: CGSize, radius: CGFloat) {
         let w = tubeWidth(size.width, radius)
         let x = size.width * 0.46
@@ -878,22 +949,26 @@ struct WindTubeFigure: View {
             roundedRect: CGRect(x: x - w / 2, y: top, width: w, height: bottom - top),
             cornerRadius: w * 0.28
         )
-        ctx.fill(body, with: .color(ink.surface))
+        ctx.material(body, .purpleBamboo, grain: 12)
         ctx.stroke(body, with: .color(edge), lineWidth: edgeWidth)
-        var cut = Path()
-        cut.move(to: CGPoint(x: x - w / 2, y: top + radius * 0.35))
-        cut.addLine(to: CGPoint(x: x + w / 2, y: top - radius * 0.25))
-        ctx.stroke(cut, with: .color(edge), style: StrokeStyle(lineWidth: 2, lineCap: .round))
+        let mouth = Path(ellipseIn: CGRect(x: x - w / 2, y: top - radius * 0.48, width: w, height: radius))
+        ctx.fill(mouth, with: .color(recess))
+        ctx.stroke(mouth, with: .color(pearl), lineWidth: 1.4)
+        for y in [top + radius * 1.45, bottom - radius * 1.55] {
+            tubeRing(ctx, x: x, y: y, width: w, height: radius * 0.64, finish: .steel)
+        }
         var notch = Path()
         notch.move(to: CGPoint(x: x - radius * 0.75, y: top - radius * 0.15))
         notch.addQuadCurve(
             to: CGPoint(x: x + radius * 0.75, y: top - radius * 0.15),
             control: CGPoint(x: x, y: top + radius * 1.1)
         )
-        ctx.stroke(notch, with: .color(ink.ink), style: StrokeStyle(lineWidth: 2, lineCap: .round))
+        ctx.fill(notch, with: .color(recess))
+        ctx.stroke(notch, with: .color(pearl), style: StrokeStyle(lineWidth: 2, lineCap: .round))
         let outlet = Path(ellipseIn: CGRect(
             x: x - w / 2, y: bottom + radius * 0.2 - radius * 0.55, width: w, height: radius * 1.1
         ))
+        ctx.fill(outlet, with: .color(recess))
         ctx.stroke(outlet, with: .color(edge), lineWidth: 2)
     }
 
@@ -907,24 +982,28 @@ struct WindTubeFigure: View {
             roundedRect: CGRect(x: x - w / 2, y: top, width: w, height: bottom - top),
             cornerRadius: w * 0.4
         )
-        ctx.fill(body, with: .color(ink.surface))
+        ctx.material(body, .goldBamboo, grain: 12)
         ctx.stroke(body, with: .color(edge), lineWidth: edgeWidth)
 
+        for y in [top, bottom] {
+            tubeRing(ctx, x: x, y: y, width: w, height: min(h * 0.024, radius * 0.7), finish: .steel)
+        }
         // 缠线：两端护箍与 3+3 指孔之间的一道，提示左右手分组。
         for band in [0.045, 0.115, 0.53, 0.86, 0.935] as [CGFloat] {
+            ctx.fill(Path(CGRect(x: x - w / 2, y: h * band - 2.4, width: w, height: 4.8)), with: .color(recess))
             for offset in [-1.6, 1.6] as [CGFloat] {
                 var line = Path()
                 line.move(to: CGPoint(x: x - w / 2, y: h * band + offset))
                 line.addLine(to: CGPoint(x: x + w / 2, y: h * band + offset))
-                ctx.stroke(line, with: .color(ink.lineFaint), lineWidth: 1)
+                ctx.stroke(line, with: .color(pearl), lineWidth: 0.65)
             }
         }
 
         let embouchure = Path(ellipseIn: CGRect(
             x: x - radius * 0.95, y: h * 0.075 - radius * 0.7, width: radius * 1.9, height: radius * 1.4
         ))
-        ctx.fill(embouchure, with: .color(ink.surface))
-        ctx.stroke(embouchure, with: .color(ink.ink), lineWidth: 2)
+        ctx.fill(embouchure, with: .color(recess))
+        ctx.stroke(embouchure, with: .color(pearl), lineWidth: 2)
 
         let membraneR = radius * 0.8
         let membrane = Path(ellipseIn: CGRect(
@@ -974,7 +1053,7 @@ struct WindTubeFigure: View {
             control: CGPoint(x: x - bottomW / 2 - topW * 0.22, y: (rootStart + bottom) / 2)
         )
         body.closeSubpath()
-        ctx.fill(body, with: .color(ink.surface))
+        ctx.material(body, .rootBamboo, grain: 14)
         ctx.stroke(body, with: .color(edge), style: StrokeStyle(lineWidth: edgeWidth, lineJoin: .round))
 
         var utaguchi = Path()
@@ -982,11 +1061,14 @@ struct WindTubeFigure: View {
         utaguchi.addLine(to: CGPoint(x: x - topW * 0.12, y: top + radius * 1.1))
         utaguchi.addLine(to: CGPoint(x: x + topW * 0.12, y: top + radius * 1.1))
         utaguchi.addLine(to: CGPoint(x: x + topW * 0.26, y: top))
-        ctx.stroke(utaguchi, with: .color(ink.ink), style: StrokeStyle(lineWidth: 1.8, lineJoin: .round))
+        ctx.fill(utaguchi, with: .color(recess))
+        ctx.stroke(utaguchi, with: .color(pearl), style: StrokeStyle(lineWidth: 1.8, lineJoin: .round))
 
-        for node in [0.13, 0.255, 0.415, 0.625, 0.84] as [CGFloat] {
+        for node in [0.13, 0.255, 0.415, 0.625, 0.84, 0.89, 0.925] as [CGFloat] {
             let y = h * node
             let halfWidth = (topW + (bottomW - topW) * (y - top) / (rootStart - top)) / 2
+            tubeRing(ctx, x: x, y: y, width: halfWidth * (node > 0.86 ? 2.38 : 2),
+                     height: min(h * 0.022, radius * 0.55), finish: .rootBamboo)
             for offset in [-1.4, 1.4] as [CGFloat] {
                 var line = Path()
                 line.move(to: CGPoint(x: x - halfWidth, y: y + offset))
@@ -994,13 +1076,14 @@ struct WindTubeFigure: View {
                     to: CGPoint(x: x + halfWidth, y: y + offset),
                     control: CGPoint(x: x, y: y + offset + radius * 0.35)
                 )
-                ctx.stroke(line, with: .color(ink.lineFaint), lineWidth: 1)
+                ctx.stroke(line, with: .color(offset < 0 ? pearl : recess.opacity(0.62)), lineWidth: 1)
             }
         }
 
         let outlet = Path(ellipseIn: CGRect(
             x: x - bottomW * 0.34, y: bottom - radius * 0.45, width: bottomW * 0.68, height: radius * 0.9
         ))
+        ctx.fill(outlet, with: .color(recess))
         ctx.stroke(outlet, with: .color(edge), lineWidth: 1.6)
     }
 
@@ -1009,6 +1092,8 @@ struct WindTubeFigure: View {
         // 孔位固定中性墨色，命中信号只体现在管身描边上。
         let color = isBack ? ink.back : ink.ink
         ZStack {
+            Circle().fill(recess.opacity(0.65)).padding(-1.7).offset(y: 1)
+            Circle().fill(pearl).padding(-1.1)
             switch mark {
             case .closed:
                 Circle().fill(color)

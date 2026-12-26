@@ -6,6 +6,39 @@ import UIKit
 import AppKit
 #endif
 
+struct LumenTextFieldStyle: TextFieldStyle {
+    func _body(configuration: TextField<Self._Label>) -> some View {
+        configuration
+            .textFieldStyle(.plain)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 44)
+            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18))
+            .overlay(RoundedRectangle(cornerRadius: 18).stroke(.secondary.opacity(0.25)))
+    }
+}
+
+enum AppBuild {
+    static let label: String = {
+        let info = Bundle.main.infoDictionary
+        let base = info?["CFBundleShortVersionString"] as? String ?? "0.0.0"
+        #if DEBUG
+        // Packaged builds supply CURRENT_PROJECT_VERSION. Xcode also embeds the
+        // preprocessing clock for local builds started directly in the IDE.
+        if let build = info?["CFBundleVersion"] as? String, build != "1" {
+            return "\(base)+\(build) · 测试开发版"
+        }
+        let clock = (info?["TunarBuildClock"] as? String ?? "").replacingOccurrences(of: "\"", with: "")
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "MMM d yyyy HH:mm:ss"
+        guard let date = formatter.date(from: clock) else { return "\(base) · 测试开发版" }
+        return "\(base)+\(Int(date.timeIntervalSince1970)) · 测试开发版"
+        #else
+        return base
+        #endif
+    }()
+}
+
 /// 主题模式。
 enum ThemeMode: String, CaseIterable {
     case system, light, dark

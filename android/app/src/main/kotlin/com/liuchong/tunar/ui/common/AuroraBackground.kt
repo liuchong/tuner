@@ -21,8 +21,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import com.liuchong.tunar.ui.theme.LocalLumenColors
 import com.liuchong.tunar.ui.theme.tuneColorOf
+
+/** 表针轴心与节拍器配重共用的左上柔光，主色沿用当前状态。 */
+internal fun DrawScope.drawDialHub(center: Offset, radius: Float, tint: Color, opacity: Float = 1f) {
+    drawCircle(tint, radius, center, alpha = opacity)
+    drawCircle(
+        Brush.radialGradient(
+            listOf(Color.White.copy(alpha = 0.56f), Color.Transparent, Color.Black.copy(alpha = 0.24f)),
+            center = center - Offset(radius * 0.33f, radius * 0.4f),
+            radius = radius * 1.45f,
+        ),
+        radius, center, alpha = opacity,
+    )
+}
 
 /**
  * 极光背景（design-system v3.0 §3.3）：
@@ -50,12 +64,10 @@ fun AuroraBackground(
     // 水平漂移（±3% 屏宽，弹簧 60/0.9）
     val drift = remember { Animatable(0f) }
     LaunchedEffect(tuneCents) {
-        if (tuneCents != null) {
-            drift.animateTo(
-                (tuneCents / 50f).coerceIn(-1f, 1f),
-                spring(dampingRatio = 0.9f, stiffness = 60f),
-            )
-        }
+        drift.animateTo(
+            ((tuneCents ?: 0f) / 50f).coerceIn(-1f, 1f),
+            spring(dampingRatio = 0.9f, stiffness = 60f),
+        )
     }
     // 6s 呼吸（α ±3%）
     val breath by rememberInfiniteTransition(label = "auroraBreath").animateFloat(
@@ -67,6 +79,7 @@ fun AuroraBackground(
 
     Box(modifier = modifier.fillMaxSize()) {
         Canvas(modifier = Modifier.fillMaxSize()) {
+            drawRect(colors.bgCanvas)
             val w = size.width
             val h = size.height
             if (colors.isDark) {

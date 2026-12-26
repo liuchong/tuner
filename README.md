@@ -71,6 +71,12 @@ documented in [docs/en/spec-core.md](docs/en/spec-core.md).
 
 ## Build
 
+Before the first release, the base version is `0.0.0`. Debug packages show
+`0.0.0+<Unix seconds>` and a development label in settings. Android uses the same
+timestamp for versionCode and retains the application ID. Apple package builds can pass the same timestamp to xcodebuild as
+`CURRENT_PROJECT_VERSION`. Local Xcode builds use the compile clock. Release
+builds display only the base version.
+
 ```bash
 # Shared core
 cd core && cargo test

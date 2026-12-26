@@ -80,6 +80,13 @@ final class MetronomeViewModelTests: XCTestCase {
         func create(config: MetronomeConfig) -> MetronomeEngine { engine }
     }
 
+    func testSwingAnchorsAtPresentationTime() {
+        let beat = MetronomeViewModel.BeatSwing(atMs: 1000, durationMs: 500, direction: 1)
+        XCTAssertEqual(beat.angle(at: 1), 26, accuracy: 0.001)
+        XCTAssertEqual(beat.angle(at: 1.25), 0, accuracy: 0.001)
+        XCTAssertEqual(beat.angle(at: 1.6), -26, accuracy: 0.001)
+    }
+
     func testBpmClampedAndForwarded() {
         let vm = makeVm()
         vm.setBpm(500)

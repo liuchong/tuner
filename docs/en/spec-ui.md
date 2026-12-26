@@ -80,7 +80,7 @@ instrument figure, the target readout, and the dial (2026-09-29).
   phone speakers) for ear tuning and auditioning. Playback stops immediately when
   switching back to auto, changing instrument/tuning, leaving the screen, or
   backgrounding, and marks `ReferenceToneActivity` while sounding.
-- **Guitar and ukulele headstocks**: the figure is a line-art headstock (outline, nut,
+- **Guitar and ukulele headstocks**: the figure is a wood-grained headstock (outline, nut,
   strings running from the nut to the posts, and tuner keys). Each string button sits on
   the same side as its tuner key, in the same order, joined to that key by a thin dashed
   guide ending in a dot, so it is clear which key tunes which string.
@@ -95,7 +95,7 @@ instrument figure, the target readout, and the dial (2026-09-29).
   - The current string is drawn thicker and colored in the headstock too: accent for a
     live hit or lock, green when in tune. Tapping a string or peg in the figure equals
     tapping its button.
-- **Guqin**: the seven string buttons form a row above a line-art guqin (body, bridge,
+- **Guqin**: the seven string buttons form a row above a dark lacquered guqin (body, bridge,
   tail, the thirteen hui, seven strings, and string numbers). The current string is drawn
   thicker and colored while the others stay thin. Tapping a string, or sliding vertically
   across the strings, activates the matching button (manual lock); accessibility offers
@@ -215,7 +215,7 @@ single-needle presentation. Native timers may not clear the target or needle.
 - Six 52 dp/pt summary cards show note, fundamental, cents, input, strongest measured
   peak, and chord; missing values use an em dash, while input always shows a value.
 - The waterfall shares the frequency axis, places newest row at top, retains 256 rows,
-  appends every two frames, and visually interpolates 64 measured bins to 96 columns.
+  spans 12 seconds of sample time with gaps left empty, and visually interpolates 64 measured bins to 96 columns.
   It shows Now/-3/-6/-9/-12 s, matching frequency ticks, and a -80–0 dBFS color legend.
 - Pitch Trace retains about 12 seconds. Its x-axis is time and y-axis uses numeric MIDI
   pitch labels. Only non-held `Tracking` frames append a point positioned by
@@ -236,7 +236,7 @@ single-needle presentation. Native timers may not clear the target or needle.
 - Strong and weak sounds are independently selected in this order: Mechanical,
   Wood Block, Electronic Beep, Claves, Rimshot, Snare, Cowbell, Hi-hat, Clap, Shaker,
   Kick, Bell. Unknown saved values fall back safely to Bell/Mechanical defaults.
-- Pendulum, flash, and bar progress are driven by `TickInfo`.
+- The pendulum reaches alternating endpoints at the same `TickInfo` presentation times as flash and bar progress, including muted beats. Tempo changes preserve the next scheduled beat.
 - Playback uses the large start/stop button and native background lifetime.
 
 ## 5. Settings

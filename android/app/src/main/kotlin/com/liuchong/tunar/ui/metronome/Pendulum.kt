@@ -16,41 +16,37 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.unit.dp
+import com.liuchong.tunar.ui.common.drawDialHub
 import com.liuchong.tunar.ui.theme.LocalLumenColors
+import kotlin.math.cos
 import kotlin.math.sin
 
 /** 最大摆角（度）。 */
 private const val MAX_ANGLE = 26.0
 
-/**
- * 摆锤（design-system §6.5/§7）：倒三角摆杆绕顶部支点随拍相位往复摆动
- * （每拍单程一次摆动，完整往复周期 = 两拍；调速保持连续相位，停止时缓动归中）。
- */
+/** 拍长在拍点到达时锁定。静音拍、奇数拍号和界面重建都沿用播放时钟。 */
+data class BeatSwing(val atMs: Long, val durationMs: Double, val direction: Int) {
+    fun angleAt(nowMs: Long): Float {
+        val progress = ((nowMs - atMs) / durationMs).coerceIn(0.0, 1.0)
+        return (direction * MAX_ANGLE * cos(Math.PI * progress)).toFloat()
+    }
+}
+
 @Composable
 fun Pendulum(
     playing: Boolean,
-    bpm: Double,
-    beatUnit: Int,
+    swing: BeatSwing?,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalLumenColors.current
     var angle by remember { mutableFloatStateOf(0f) }
-    val currentBpm by rememberUpdatedState(bpm)
-    val currentBeatUnit by rememberUpdatedState(beatUnit)
+    val current by rememberUpdatedState(swing)
 
     LaunchedEffect(playing) {
         if (playing) {
-            var lastNanos = -1L
-            var phase = 0.0
             while (true) {
-                withFrameNanos { now ->
-                    if (lastNanos >= 0L) {
-                        val dtMs = (now - lastNanos) / 1_000_000.0
-                        val fullCycleMs = 2.0 * (60000.0 / currentBpm) * (4.0 / currentBeatUnit)
-                        phase = (phase + 2.0 * Math.PI * dtMs / fullCycleMs) % (2.0 * Math.PI)
-                    }
-                    lastNanos = now
-                    angle = (MAX_ANGLE * sin(phase)).toFloat()
+                withFrameNanos {
+                    angle = current?.angleAt(android.os.SystemClock.uptimeMillis()) ?: 0f
                 }
             }
         } else {
@@ -99,7 +95,7 @@ fun Pendulum(
         val rodColor = if (playing) colors.accent else colors.inkFaint
         drawPath(path, color = rodColor)
         // 摆锤球
-        drawCircle(color = rodColor, radius = 7f * dp, center = bob)
+        drawDialHub(bob, 7f * dp, rodColor)
         // 支点
         drawCircle(color = colors.inkSecondary, radius = 3f * dp, center = pivot)
     }

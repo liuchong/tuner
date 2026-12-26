@@ -130,6 +130,28 @@ class MetronomeViewModelTest {
     )
 
     @Test
+    fun `摆锤跟随呈现时刻且变速不重排下一拍`() {
+        var now = 1000L
+        val vm = makeVm(nowMs = { now })
+        vm.play()
+        player.emitTick(0, now)
+        val first = requireNotNull(vm.uiState.value.swing)
+        assertEquals(26f, first.angleAt(now), 0.001f)
+        now += 250
+        vm.setBpm(60.0)
+        assertEquals(0f, first.angleAt(now), 0.001f)
+        now += 250
+        assertEquals(-26f, requireNotNull(vm.uiState.value.swing).angleAt(now), 0.001f)
+        player.emitTick(0, now)
+        val next = requireNotNull(vm.uiState.value.swing)
+        assertEquals(-26f, next.angleAt(now), 0.001f)
+        assertEquals(0f, next.angleAt(now + 500), 0.001f)
+        assertEquals(26f, next.angleAt(now + 1300), 0.001f)
+        vm.pause()
+        assertEquals(null, vm.uiState.value.swing)
+    }
+
+    @Test
     fun `BPM 钳制在 30-250 并即时下发引擎`() {
         val vm = makeVm()
         vm.setBpm(500.0)

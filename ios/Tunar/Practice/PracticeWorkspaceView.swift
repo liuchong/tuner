@@ -17,6 +17,18 @@ struct PracticeMeasurementDocument: FileDocument {
 /// Apple 两端的完整测量界面；数据和数学均由同一 Rust 会话提供。
 struct PracticeWorkspaceView: View {
     @ObservedObject var model: PracticeWorkspaceModel
+    #if os(iOS)
+    @Environment(\.lumen) private var palette
+    #endif
+
+    private var pitchColor: Color {
+        guard let cents = model.point?.cents else { return .secondary }
+        #if os(macOS)
+        return MacTheme.tuneColor(cents)
+        #else
+        return Lumen.tuneColor(of: Float(cents), palette)
+        #endif
+    }
     @ObservedObject private var hub = CaptureHub.shared
     @ObservedObject private var entitlement = EntitlementStore.shared
     @Environment(\.scenePhase) private var scenePhase
@@ -70,22 +82,27 @@ struct PracticeWorkspaceView: View {
                         } else {
                             mainPanels(height: geometry.size.height)
                         }
-                        if model.presentation.source == .held, let summary = model.presentation.summary {
-                            Text("停吹前摘要：中位 \(summary.medianCents, specifier: "%.1f")c · 波动 \(summary.lowCents, specifier: "%.1f")…\(summary.highCents, specifier: "%.1f")c · 有效 \(summary.validSeconds, specifier: "%.2f") 秒")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                        DisclosureGroup("测量详情") {
+                            Text("A4 \(model.displayConfig.a4Hz, specifier: "%.1f") Hz · \(model.displayConfig.temperament) 平均律").font(.caption)
+                            if model.presentation.source == .held, let summary = model.presentation.summary {
+                                Text("停吹前摘要：中位 \(summary.medianCents, specifier: "%.1f")c · 波动 \(summary.lowCents, specifier: "%.1f")…\(summary.highCents, specifier: "%.1f")c · 有效 \(summary.validSeconds, specifier: "%.2f") 秒")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            if model.presentation.source == .held && model.presentation.summary == nil {
+                                Text("短音，未形成摘要")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            if let previous = model.presentation.previousMeasurement {
+                                Text("前一条件结果 · \(previous.targetName.replacingOccurrences(of: "#", with: "♯")) · \(previous.frame.measuredFreqHz ?? previous.frame.tuner?.freqHz ?? 0, specifier: "%.2f") Hz · \(previous.cents ?? 0, specifier: "%.1f")c")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            if model.trace.count > 1 { statistics }
                         }
-                        if model.presentation.source == .held && model.presentation.summary == nil {
-                            Text("短音，未形成摘要")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        if let previous = model.presentation.previousMeasurement {
-                            Text("前一条件结果 · \(previous.targetName.replacingOccurrences(of: "#", with: "♯")) · \(previous.frame.measuredFreqHz ?? previous.frame.tuner?.freqHz ?? 0, specifier: "%.2f") Hz · \(previous.cents ?? 0, specifier: "%.1f")c")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        statistics
+                        .padding(16)
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
                         if !dockedInspector { snapshotList }
                     }
                     .padding(.bottom, 4)
@@ -246,7 +263,7 @@ struct PracticeWorkspaceView: View {
                         ? model.point!.targetName.replacingOccurrences(of: "#", with: "♯")
                         : "—"
                 )
-                    .font(.system(size: model.task == .analyze ? 40 : PracticeWorkspaceLayout.noteSize(availableHeight: height), weight: .semibold, design: .rounded))
+                    .font(.system(size: model.task == .analyze ? 40 : PracticeWorkspaceLayout.noteSize(availableHeight: height), weight: .bold, design: .rounded))
                     .lineLimit(1).minimumScaleFactor(0.6)
                 VStack(alignment: .leading) {
                     Text(model.point?.cents.map { String(format: "%+.1f cents", $0) } ?? "请发声")
@@ -262,7 +279,9 @@ struct PracticeWorkspaceView: View {
                     }
                     .font(.callout).foregroundStyle(.secondary).monospacedDigit()
                 }
-            }.accessibilityIdentifier("practice.reading")
+            }
+            .foregroundStyle(pitchColor)
+            .accessibilityIdentifier("practice.reading")
             HStack {
                 Text(model.point?.targetHz.map { String(format: "目标 %.1f Hz", $0) } ?? "自动目标")
                 Spacer()
@@ -271,25 +290,26 @@ struct PracticeWorkspaceView: View {
             if model.point?.referenceActive == true { Text("参考音影响区间 · 已排出演奏统计").font(.caption).foregroundStyle(.orange) }
         }
         .padding(16)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
     }
 
     private var displayedTrace: [PracticeTracePoint] { model.status.reviewId == nil && model.status.count == 0 ? model.liveTrace : model.trace }
     private var tracePanel: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("目标音分轨迹").font(.headline)
+                Text("音准轨迹 · ±\(Int(model.displayConfig.toleranceCents))¢").font(.headline)
                 Spacer()
                 Picker("量程", selection: $range) { Text("±50c").tag(50.0); Text("±100c").tag(100.0) }
                     .pickerStyle(.menu).fixedSize()
             }
             PracticeTracePlot(points: displayedTrace, tolerance: model.displayConfig.toleranceCents, range: range,
                               cursor: model.point?.timeSeconds).frame(height: 170)
-            Text("横轴：音频时间（秒） · 纵轴：音分 · 无效信号与中断断线").font(.caption).foregroundStyle(.secondary)
+            Text("输入电平 · dBFS").font(.caption).foregroundStyle(.secondary)
             PracticeTracePlot(points: displayedTrace, tolerance: 0, range: 80, cursor: model.point?.timeSeconds, level: true)
                 .frame(height: 90)
-            Text("输入电平 dBFS · 未校准声压").font(.caption).foregroundStyle(.secondary)
         }
+        .padding(16)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
     }
 
     private var analysisPanel: some View {
@@ -434,9 +454,10 @@ struct PracticeWorkspaceView: View {
                     model.start()
                 }
             }.buttonStyle(.borderedProminent).disabled(model.status.state == .complete || (!hub.running && model.status.state != .recording)).accessibilityIdentifier("practice.record")
-            Button("完成") { model.finish() }.disabled(model.status.count == 0)
-            Button("回到实时") { model.returnToLive() }.disabled(model.status.reviewId == nil)
-                .accessibilityIdentifier("practice.live")
+            if model.status.count > 0 { Button("完成") { model.finish() } }
+            if model.status.reviewId != nil {
+                Button("返回实时") { model.returnToLive() }.accessibilityIdentifier("practice.live")
+            }
             Text("\(model.status.count) 点").font(.caption).monospacedDigit()
         }
     }
@@ -480,7 +501,7 @@ struct PracticeWorkspaceView: View {
         DisclosureGroup("比较快照（\(model.snapshots.count)/8）") {
             VStack(alignment: .leading) {
                 HStack {
-                    TextField("快照名称", text: $snapshotName).textFieldStyle(.roundedBorder)
+                    TextField("快照名称", text: $snapshotName).textFieldStyle(LumenTextFieldStyle())
                     Button("保存当前帧") {
                         if entitlement.requireOrPrompt(.professionalSpectrum) {
                             model.saveSnapshot(name: snapshotName)
@@ -567,11 +588,19 @@ struct PracticeTracePlot: View {
                 let value = level ? Double(p.inputDbfs) : p.cents
                 guard let value, level || p.valid else { previous = nil; continue }
                 let at = CGPoint(x: x(p.timeSeconds), y: y(value))
+                if level {
+                    let bar = CGRect(x: at.x - 1, y: at.y, width: 2, height: bottom - at.y)
+                    context.fill(Path(bar), with: .color(.accentColor.opacity(0.2)))
+                }
                 if let previous, previous.segmentId == p.segmentId, p.timeSeconds - previous.timeSeconds <= 0.250001 { path.addLine(to: at) }
-                else { path.move(to: at) }
+                else {
+                    path.move(to: at)
+                    let dot = CGRect(x: at.x - 1.5, y: at.y - 1.5, width: 3, height: 3)
+                    context.fill(Path(ellipseIn: dot), with: .color(.accentColor))
+                }
                 previous = p
             }
-            context.stroke(path, with: .color(.accentColor), lineWidth: 1.8)
+            context.stroke(path, with: .color(.accentColor), lineWidth: level ? 1.5 : 2.5)
             if let cursor, cursor >= start, cursor <= end {
                 var mark = Path(); mark.move(to: CGPoint(x: x(cursor), y: top)); mark.addLine(to: CGPoint(x: x(cursor), y: bottom))
                 context.stroke(mark, with: .color(.secondary), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))

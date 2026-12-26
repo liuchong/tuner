@@ -12,6 +12,7 @@ struct TunerReading {
     let temperament: UInt8
     let temperamentStep: Int32
     let temperamentCents: Double
+    var needleCents: Double? = nil
 }
 
 /// 调音面板 ViewModel（与 Android TunerViewModel 同构）。
@@ -51,7 +52,12 @@ final class TunerViewModel: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] frame in
                 guard let self else { return }
-                self.signal = frame.tuner.map { .active(Self.map($0)) } ?? .listening
+                // 保持原帧的数字，避免断音时回退到平滑频率。
+                self.signal = frame.tuner.map { event in
+                    if frame.isHeld, frame.samplePosition == self.samplePosition,
+                       case .active(let reading) = self.signal { return .active(reading) }
+                    return .active(Self.map(event, measured: frame.measuredFreqHz))
+                } ?? .listening
                 self.spectrumDb = frame.spectrumDb
                 self.wideSpectrumDb = frame.wideSpectrumDb
                 self.wideSpectrumMaxHz = frame.wideSpectrumMaxHz
@@ -89,17 +95,21 @@ final class TunerViewModel: ObservableObject {
 
     deinit { releaseCapture() }
 
-    private static func map(_ ev: TunarEvent) -> TunerReading {
-        TunerReading(
+    private static func map(_ ev: TunarEvent, measured: Double?) -> TunerReading {
+        let cents = measured.flatMap {
+            CorePresets.centsBetween(freq: $0, target: CorePresets.midiToFreq(midi: ev.midi, a4Hz: CaptureHub.shared.config.a4Hz))
+        }
+        return TunerReading(
             noteName: ev.noteName,
-            freqHz: ev.freqHz,
-            centsOff: ev.centsOff,
+            freqHz: measured ?? ev.freqHz,
+            centsOff: cents ?? ev.centsOff,
             midi: ev.midi,
             clarity: ev.clarity,
             solfege: ev.solfege,
             temperament: ev.temperament,
             temperamentStep: ev.temperamentStep,
-            temperamentCents: ev.temperamentCents
+            temperamentCents: ev.temperamentCents,
+            needleCents: ev.centsOff
         )
     }
 }

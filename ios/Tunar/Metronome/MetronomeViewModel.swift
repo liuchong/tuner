@@ -42,6 +42,18 @@ extension TickAccent {
 /// 节拍器面板 ViewModel（与 Android MetronomeViewModel 同构；节奏调度全在 core）。
 @MainActor
 final class MetronomeViewModel: ObservableObject {
+    struct BeatSwing: Equatable {
+        let atMs: UInt64
+        let durationMs: Double
+        let direction: Double
+
+        func angle(at uptime: TimeInterval) -> Double {
+            let progress = min(1, max(0, (uptime * 1000 - Double(atMs)) / durationMs))
+            return direction * 26 * cos(.pi * progress)
+        }
+    }
+
+    @Published private(set) var swing: BeatSwing?
     static let bpmMin = 30.0
     static let bpmMax = 250.0
     private static let presetsStorageKey = "metronome_presets_json"
@@ -126,20 +138,25 @@ final class MetronomeViewModel: ObservableObject {
             .sink { [weak self] ev in
                 guard let self, self.playing else { return }
                 let epoch = self.playEpoch
+                let duration = 240_000 / self.bpm / Double(self.beatUnit)
                 let waitMs = Int64(ev.atMs) - Int64(self.clock())
                 if waitMs > 0 {
                     Task { @MainActor [weak self] in
                         try? await Task.sleep(nanoseconds: UInt64(waitMs) * 1_000_000)
                         guard let self, self.playing, self.playEpoch == epoch else { return }
-                        self.currentBeat = ev.beatIndex
-                        self.flashSeq += 1
+                        self.present(ev, duration: duration)
                     }
                 } else {
-                    self.currentBeat = ev.beatIndex
-                    self.flashSeq += 1
+                    self.present(ev, duration: duration)
                 }
             }
             .store(in: &cancellables)
+    }
+
+    private func present(_ event: TickEvent, duration: Double) {
+        swing = BeatSwing(atMs: event.atMs, durationMs: duration, direction: -(swing?.direction ?? -1))
+        currentBeat = event.beatIndex
+        flashSeq += 1
     }
 
     static func defaultAccents(_ beats: Int) -> [TickAccent] {
@@ -326,6 +343,7 @@ final class MetronomeViewModel: ObservableObject {
         player.stop()
         engine.map { $0.stop() }
         playing = false
+        swing = nil
         ReferenceToneActivity.shared.set(self,active:false)
         currentBeat = -1
     }

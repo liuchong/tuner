@@ -23,14 +23,9 @@ struct ProfessionalSpectrumView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Lumen.Spacing.md) {
                     HStack {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("专业频谱分析仪")
-                                .font(.title2.weight(.semibold))
-                                .foregroundStyle(palette.inkPrimary)
-                            Text("实时频谱 · 音高轨迹 · 波形")
-                                .font(Lumen.caption)
-                                .foregroundStyle(palette.inkSecondary)
-                        }
+                        Text("频谱分析")
+                            .font(.title2.weight(.semibold))
+                            .foregroundStyle(palette.inkPrimary)
                         Spacer()
                         HStack(spacing: 8) {
                             Button {
@@ -40,7 +35,7 @@ struct ProfessionalSpectrumView: View {
                                     .font(Lumen.caption)
                                     .foregroundStyle(palette.inkSecondary)
                                     .padding(.horizontal, 12)
-                                    .frame(height: 34)
+                                    .frame(height: 44)
                                     .background(palette.bgSurface, in: Capsule())
                                     .fixedSize()
                             }
@@ -55,7 +50,7 @@ struct ProfessionalSpectrumView: View {
                                             : palette.inkSecondary
                                     )
                                     .padding(.horizontal, 12)
-                                    .frame(height: 34)
+                                    .frame(height: 44)
                                     .background(
                                         history.isPaused
                                             ? palette.accent.opacity(0.16)
@@ -551,12 +546,12 @@ private struct CompactSelector<Choice: Hashable>: View {
                             selected == choice ? palette.accent : palette.inkSecondary
                         )
                         .frame(maxWidth: .infinity)
-                        .frame(height: 30)
+                        .frame(height: 48)
                         .background(
                             selected == choice
                                 ? palette.accent.opacity(0.16)
                                 : palette.bgCanvas.opacity(0.65),
-                            in: RoundedRectangle(cornerRadius: 10)
+                            in: Capsule()
                         )
                 }
                 .buttonStyle(.plain)
@@ -915,11 +910,11 @@ private struct SpectrumMetricsGrid: View {
                 .padding(.vertical, 4)
                 .frame(
                     maxWidth: .infinity,
-                    minHeight: 52,
-                    maxHeight: 52,
+                    minHeight: 64,
+                    maxHeight: 64,
                     alignment: .leading
                 )
-                .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 16))
+                .background(palette.bgSurface, in: RoundedRectangle(cornerRadius: 18))
             }
         }
     }

@@ -26,7 +26,9 @@ struct HaloDial: View {
 
     /// 当前偏差（调用方做快速无回弹动画）；nil = 无信号。
     var cents: Float?
+    var measuredCents: Float?
     var clarity: Float = 1.0
+    private var inTune: Bool { measuredCents.map { abs($0) <= inTuneCents } ?? false }
 
     private let rangeCents = NeedlePresentation.rangeCents
     private let inTuneCents: Float = 5
@@ -41,7 +43,7 @@ struct HaloDial: View {
     }
 
     private var activeColor: Color {
-        Lumen.tuneColor(of: cents ?? 0, palette)
+        Lumen.tuneColor(of: measuredCents ?? 0, palette)
     }
 
     var body: some View {
@@ -114,7 +116,7 @@ struct HaloDial: View {
             zoneArc(-nearCents, -inTuneCents, palette.tuneNear)
             zoneArc(inTuneCents, nearCents, palette.tuneNear)
             zoneArc(-inTuneCents, inTuneCents, palette.tuneIn,
-                    bright: cents != nil && abs(cents!) <= inTuneCents)
+                    bright: inTune)
 
             // 进度光弧：左端 → 当前位置（端部亮尾部透）
             if let cents {
@@ -195,7 +197,9 @@ struct HaloDial: View {
             withAnimation(.linear(duration: 0.4)) {
                 fade = newValue == nil ? 0.4 : 1.0
             }
-            if newValue != nil && abs(newValue!) <= inTuneCents {
+        }
+        .onChange(of: inTune) { _, entered in
+            if entered {
                 withAnimation(.easeInOut(duration: 0.14)) {
                     glowBoost = 1.6
                 } completion: {
@@ -231,9 +235,6 @@ struct HaloDial: View {
         ))
         path.closeSubpath()
         ctx.fill(path, with: .color(color.opacity(alpha)))
-        ctx.fill(
-            Path(ellipseIn: CGRect(x: center.x - 5, y: center.y - 5, width: 10, height: 10)),
-            with: .color(color.opacity(alpha))
-        )
+        ctx.dialHub(at: center, radius: 5, tint: color, opacity: Double(alpha))
     }
 }

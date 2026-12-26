@@ -106,7 +106,7 @@ struct DesktopTunerView: View {
     private var tunerCard: some View {
         MacCard {
             VStack(spacing: 12) {
-                DesktopPitchGauge(cents: reading?.centsOff)
+                DesktopPitchGauge(cents: reading?.needleCents, measuredCents: reading?.centsOff)
                     .frame(height: 250)
                 Text(reading?.noteName.replacingOccurrences(of: "#", with: "♯") ?? "—")
                     .font(.system(size: 76, weight: .semibold, design: .rounded))

@@ -8,6 +8,23 @@ import uniffi.tunar_core.Partial
 
 class SpectrumHistoryTest {
     @Test
+    fun `同一时间格不重复写行且丢帧留空重启清空`() {
+        val history = SpectrumHistory(binCount = 2, wideBinCount = 2, waveformColumns = 2, waterfallBinCount = 2)
+        fun feed(sample: ULong) {
+            val bins = listOf(-12f, -24f)
+            history.acceptAnalysis(bins, bins, bins, bins, sample, 48000.0, 69f)
+        }
+        feed(0u)
+        feed(1024u)
+        feed(6750u)
+        assertEquals(listOf(-12f, -80f, -80f, -12f), history.rowsNewestFirst().map { it.first() })
+        feed(1_000_000u)
+        assertEquals(256, history.rowsNewestFirst().size)
+        feed(0u)
+        assertEquals(1, history.rowsNewestFirst().size)
+    }
+
+    @Test
     fun `默认每两帧写入最新一行且最多保留二百五十六行`() {
         val history = SpectrumHistory()
 

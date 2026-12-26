@@ -49,6 +49,22 @@ final class TunerViewModelTests: XCTestCase {
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
     }
 
+    func testMeasuredReadingAndNeedleRemainSeparateDuringHold() {
+        let vm = makeVm()
+        var live = frame(a4Event())
+        live.measuredFreqHz = 445
+        subject.send(live)
+        pump()
+        guard case .active(let reading) = vm.signal else { return XCTFail("缺少实测读数") }
+        XCTAssertEqual(reading.freqHz, 445)
+        XCTAssertEqual(reading.needleCents, -2.5)
+        subject.send(frame(a4Event(), state: .holding, held: true))
+        pump()
+        guard case .active(let held) = vm.signal else { return XCTFail("缺少保持读数") }
+        XCTAssertEqual(held.freqHz, reading.freqHz)
+        XCTAssertEqual(held.centsOff, reading.centsOff)
+    }
+
     func testEventMapsToActive() {
         let vm = makeVm()
         subject.send(frame(a4Event()))

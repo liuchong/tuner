@@ -52,6 +52,7 @@ data class MetronomeUiState(
     /** 当前闪拍（-1 = 无）；flashSeq 用于触发一次性动画。 */
     val currentBeat: Int = -1,
     val flashSeq: Long = 0L,
+    val swing: BeatSwing? = null,
     val presets: List<MetronomePreset> = emptyList(),
     val activePresetId: String? = null,
     val presetError: String? = null,
@@ -98,12 +99,15 @@ class MetronomeViewModel(
             player.ticks.collect { ev: TickEvent? ->
                 if (ev != null) {
                     val epoch = playEpoch
+                    val tempo = _uiState.value
                     viewModelScope.launch {
                         val wait = ev.atMs - clock()
                         if (wait > 0) delay(wait)
                         if (!_uiState.value.playing || playEpoch != epoch) return@launch
                         _uiState.update {
-                            it.copy(currentBeat = ev.beatIndex, flashSeq = it.flashSeq + 1)
+                            val swing = BeatSwing(ev.atMs, 240_000.0 / tempo.bpm / tempo.beatUnit,
+                                -(it.swing?.direction ?: -1))
+                            it.copy(currentBeat = ev.beatIndex, flashSeq = it.flashSeq + 1, swing = swing)
                         }
                     }
                 }
@@ -347,8 +351,8 @@ class MetronomeViewModel(
         playEpoch++
         MetronomeActivity.set(this, true) { viewModelScope.launch { pause() } }
         engine?.start(0)
+        _uiState.update { it.copy(playing = true, currentBeat = -1, swing = null) }
         engine?.let { player.startLoop(it) }
-        _uiState.update { it.copy(playing = true, currentBeat = -1) }
     }
 
     fun pause() {
@@ -357,7 +361,7 @@ class MetronomeViewModel(
         playEpoch++
         player.stopLoop()
         engine?.stop()
-        _uiState.update { it.copy(playing = false, currentBeat = -1) }
+        _uiState.update { it.copy(playing = false, currentBeat = -1, swing = null) }
     }
 
     override fun onCleared() {
