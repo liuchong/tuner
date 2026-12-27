@@ -310,7 +310,7 @@ namespace tunar_core {
 interface InstrumentKind { String, Wind };
 
 dictionary Instrument {
-    string id;            // "guitar" | "ukulele" | "zhudi" | "dongxiao" | "shakuhachi" | "guqin"
+    string id;            // "guitar" | "ukulele" | "zhudi" | "dongxiao" | "shakuhachi" | "guqin" | "ocarina" | "xun"
     string display_name;  // 中文名
     InstrumentKind kind;
 };
@@ -573,3 +573,7 @@ UniFFI新增 `InputPolicy`、`ResolvedInputPolicy`、`InputDiagnostics`、`Input
 - **权益与试用**：导出 `ProFeature`、`EntitlementTier`、`EntitlementState`、`ProFeatureSpec`，以及自由函数 `evaluate_entitlement`、`grant_rewarded_trial`、`is_feature_unlocked`、`is_string_tuning_pro`、`is_wind_variant_pro`、`is_metronome_sound_pro`、`list_pro_features`。
 - **节拍器预设**：导出 `MetronomePreset`、`MetronomePresetError`，以及自由函数 `default_metronome_presets`、`validate_metronome_preset`、`encode_metronome_presets_json`、`decode_metronome_presets_json`。
 - **参考音进阶**：导出 `ReferenceTimbre`、`ReferenceToneProfile`、`IntervalRatioSet`、`IntervalReference`，以及自由函数 `reference_tone_profile`、`list_interval_references`。
+
+## 容器笛的指法查询
+
+固定调性的 ocarina_ac 和 xun_ad 在七声 / 十二音下分别提供 13 / 21 和 11 / 18 个音。主音分别为 C5、D4，不随筒音参数变化。

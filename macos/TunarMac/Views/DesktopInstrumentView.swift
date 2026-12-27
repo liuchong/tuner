@@ -140,23 +140,30 @@ struct DesktopInstrumentView: View {
         } else {
             let windUnlocked = entitlement.isFeatureUnlocked(.windFullLibrary)
             HStack(spacing: 16) {
-                Picker("调性/型号", selection: Binding(
-                    get: { vm.keyName },
-                    set: { name in
-                        let targetId = vm.windVariantId(keyName: name, holeSystem: vm.holeSystem) ?? ""
-                        let locked = !targetId.isEmpty && entitlement.isWindVariantPro(instrumentId: vm.instrumentId, variantId: targetId)
-                        if !locked || entitlement.requireOrPrompt(.windFullLibrary) {
-                            vm.selectKey(name)
+                if vm.windFigure.vessel {
+                    Text(vm.keyName).font(.headline)
+                    Spacer(minLength: 4)
+                    Text("● 按   ○ 放").font(.caption).foregroundStyle(.secondary)
+                    Text("● 背孔").font(.caption).foregroundStyle(MacTheme.figureInk.back)
+                } else {
+                    Picker("调性/型号", selection: Binding(
+                        get: { vm.keyName },
+                        set: { name in
+                            let targetId = vm.windVariantId(keyName: name, holeSystem: vm.holeSystem) ?? ""
+                            let locked = !targetId.isEmpty && entitlement.isWindVariantPro(instrumentId: vm.instrumentId, variantId: targetId)
+                            if !locked || entitlement.requireOrPrompt(.windFullLibrary) {
+                                vm.selectKey(name)
+                            }
+                        }
+                    )) {
+                        ForEach(vm.keyNames, id: \.self) { name in
+                            let targetId = vm.windVariantId(keyName: name, holeSystem: vm.holeSystem) ?? ""
+                            let locked = !windUnlocked && !targetId.isEmpty && entitlement.isWindVariantPro(instrumentId: vm.instrumentId, variantId: targetId)
+                            Text(locked ? "\(name) · PRO" : name).tag(name)
                         }
                     }
-                )) {
-                    ForEach(vm.keyNames, id: \.self) { name in
-                        let targetId = vm.windVariantId(keyName: name, holeSystem: vm.holeSystem) ?? ""
-                        let locked = !windUnlocked && !targetId.isEmpty && entitlement.isWindVariantPro(instrumentId: vm.instrumentId, variantId: targetId)
-                        Text(locked ? "\(name) · PRO" : name).tag(name)
-                    }
+                    .frame(maxWidth: 280)
                 }
-                .frame(maxWidth: 280)
                 if vm.holeSystems.count > 1 {
                     Picker("孔制", selection: Binding(
                         get: { vm.holeSystem },
@@ -300,14 +307,14 @@ private struct MacInstrumentSwitcher: View {
             ForEach(instruments, id: \.id) { inst in
                 let selected = inst.id == selectedId
                 Button { onSelect(inst.id) } label: {
-                    HStack(spacing: 8) {
+                    VStack(spacing: 1) {
                         InstrumentGlyph(
                             instrumentId: inst.id,
                             color: selected ? MacTheme.accent : .secondary
                         )
                         .frame(width: 22, height: 22)
                         Text(inst.displayName)
-                            .font(.system(size: 13, weight: selected ? .semibold : .regular))
+                            .font(.system(size: 11, weight: selected ? .semibold : .regular))
                             .foregroundStyle(selected ? MacTheme.accent : .primary)
                             .lineLimit(1)
                     }

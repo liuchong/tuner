@@ -22,7 +22,11 @@ enum class WindFigureKind(val displayName: String) {
     XIAO("洞箫"),
     DIZI("竹笛"),
     SHAKUHACHI("尺八"),
-    ;
+    OCARINA("陶笛"),
+    XUN("埙");
+
+    val vessel get() = this == OCARINA || this == XUN
+    val wide get() = vessel || this == DIZI
 
     fun registerTitle(register: WindRegister): String = when (this) {
         SHAKUHACHI -> when (register) {
@@ -54,6 +58,8 @@ enum class WindFigureKind(val displayName: String) {
         fun of(instrumentId: String): WindFigureKind = when (instrumentId) {
             "zhudi" -> DIZI
             "shakuhachi" -> SHAKUHACHI
+            "ocarina" -> OCARINA
+            "xun" -> XUN
             else -> XIAO
         }
     }

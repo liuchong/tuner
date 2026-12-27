@@ -253,9 +253,8 @@ struct InstrumentSwitcher: View {
     private let tile: CGFloat = 48
 
     var body: some View {
-        HStack(spacing: 0) {
-            ForEach(Array(instruments.enumerated()), id: \.element.id) { offset, inst in
-                if offset > 0 { Spacer(minLength: 4) }
+        HStack(spacing: 3) {
+            ForEach(instruments, id: \.id) { inst in
                 let selected = inst.id == selectedId
                 Button { onSelect(inst.id) } label: {
                     VStack(spacing: 1) {
@@ -270,7 +269,7 @@ struct InstrumentSwitcher: View {
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
                     }
-                    .frame(width: tile, height: tile)
+                    .frame(maxWidth: .infinity).frame(height: tile)
                     .background(
                         selected ? palette.accent.opacity(0.12) : palette.bgSurface,
                         in: RoundedRectangle(cornerRadius: 14)

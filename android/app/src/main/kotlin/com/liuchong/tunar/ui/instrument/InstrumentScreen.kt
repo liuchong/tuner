@@ -194,11 +194,11 @@ private fun readoutTarget(state: InstrumentUiState): String? =
 
 private val SWITCHER_TILE = 48.dp
 
-/** 六种乐器方形平铺、两端对齐，不需要横向滚动；每个乐器一枚线稿图标。 */
+/** 乐器等宽平铺，不需要横向滚动；每个乐器一枚线稿图标。 */
 @Composable
 private fun InstrumentSwitcher(state: InstrumentUiState, onSelect: (String) -> Unit) {
     val colors = LocalLumenColors.current
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
         state.instruments.forEach { inst ->
             val selected = inst.id == state.instrumentId
             PressableSurface(
@@ -207,7 +207,7 @@ private fun InstrumentSwitcher(state: InstrumentUiState, onSelect: (String) -> U
                 color = if (selected) colors.accent.copy(alpha = 0.12f) else colors.bgSurface,
                 border = BorderStroke(if (selected) 1.5.dp else 1.dp, if (selected) colors.accent else colors.lineSubtle),
                 modifier = Modifier
-                    .size(SWITCHER_TILE)
+                    .weight(1f).height(SWITCHER_TILE)
                     .semantics {
                         this.selected = selected
                         contentDescription = inst.displayName
@@ -226,7 +226,7 @@ private fun InstrumentSwitcher(state: InstrumentUiState, onSelect: (String) -> U
                     Spacer(modifier = Modifier.height(1.dp))
                     Text(
                         inst.displayName,
-                        fontSize = 10.sp,
+                        fontSize = if (inst.displayName.length > 2) 9.sp else 10.sp,
                         lineHeight = 12.sp,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                         color = if (selected) colors.accent else colors.inkPrimary,
@@ -248,6 +248,16 @@ private fun ControlRow(state: InstrumentUiState, vm: InstrumentViewModel) {
     val tuningUnlocked = entitlement.tier != EntitlementTier.FREE
 
     if (state.kind == InstrumentKind.WIND) {
+        if (state.windFigure.vessel) {
+            val colors = LocalLumenColors.current
+            Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(state.keyName, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = colors.inkPrimary)
+                Spacer(Modifier.weight(1f))
+                Text("● 按   ○ 放", color = colors.inkSecondary, fontSize = 11.sp)
+                Text("   ● 背孔", color = colors.tuneNear, fontSize = 11.sp)
+            }
+            return
+        }
         fun resolveWindVariantIdForKey(keyName: String): String? {
             val candidates = state.windVariants.filter { it.keyName == keyName }
             return (

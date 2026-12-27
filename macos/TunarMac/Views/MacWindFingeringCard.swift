@@ -49,7 +49,7 @@ private struct MacWindChromaticDetail: View {
                     vm: vm,
                     notes: vm.chromaticNotes,
                     scope: .chromatic,
-                    title: "\(vm.detailKeyDisplay) · 十二孔位三音区",
+                    title: vm.windFigure.vessel ? vm.detailKeyDisplay : "\(vm.detailKeyDisplay) · 十二孔位三音区",
                     metrics: .desktop,
                     ink: MacTheme.figureInk,
                     onOpenDetail: nil

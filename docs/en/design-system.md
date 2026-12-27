@@ -115,8 +115,8 @@ measurement. Smooth the needle separately and suppress haptics on held readings.
 
 ### 4.5 Instrument controls
 
-The instrument switcher is six 48 × 48 dp/pt square tiles, justified to both edges
-with even gaps and no scrolling: 14 radius, a 22 line-art glyph above a 10 name. The current tile has a 12% `accent` fill,
+The instrument switcher is eight equal-width tiles, 48 dp/pt high,
+with 3 dp/pt gaps and no scrolling: 14 radius, a 22 line-art glyph above a 10 name. The current tile has a 12% `accent` fill,
 a 1.5 accent outline, and accent glyph and text; other tiles use `bg/surface` with
 `line/subtle`.
 
@@ -162,7 +162,7 @@ Back holes and the dizi membrane hole use the dedicated `tune/near` color.
 - The guqin lies horizontally below the seven string buttons and above the dial, scaled
   to the width, with string numbers at the tail end.
 
-**Wind table**: shared by the zhudi, dongxiao, and shakuhachi. The dongxiao has G/F keys
+**Wind table**: shared by the zhudi, dongxiao, and shakuhachi. The transverse zhudi sits above the columns. Vertical instruments align their holes with the rows. The dongxiao has G/F keys
 with eight holes by default and a six-hole switch; the zhudi has a single six-hole system;
 the shakuhachi has five holes. The diatonic main chart keeps seven base-fingering rows (the
 basic-scale rows for the shakuhachi) and chromatic detail independently keeps 12. All use
@@ -349,3 +349,7 @@ M13 input policy is implemented. The new production entry separates accepted mea
 ## M13 effective implementation contract
 
 Keep the reading-source label visible. Retained readings do not trigger in-tune haptics, and opacity must not imply a live measurement. Numeric values retain measurement precision while the pointer smooths independently; live input level and threshold marks stay separate from retention. Desktop main content prioritizes pitch, cents and traces; the inspector groups target/input controls. Phone controls scroll, and states/actions use text as well as color.
+
+## Wind instruments
+
+Show the transverse dizi with membrane, bindings and end vents, the purple xiao with a notched rim and the root-end shakuhachi with an inlaid blowing edge. Separate the thumb holes from the celadon ocarina and burnished clay xun bodies. Use the same hole state colors throughout.

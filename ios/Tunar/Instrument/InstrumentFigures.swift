@@ -836,7 +836,6 @@ struct GuqinFigure: View {
 // MARK: - 管乐
 
 enum WindFigureGeometry {
-    private static let diziHoles: [CGFloat] = [0.78, 0.69, 0.60, 0.46, 0.37, 0.28]
     private static let shakuhachiHoles: [CGFloat] = [0.78, 0.68, 0.57, 0.47, 0.36]
 
     static func outletFraction(_ kind: WindFigureKind) -> CGFloat {
@@ -844,6 +843,7 @@ enum WindFigureGeometry {
         case .xiao: 0.93
         case .dizi: 0.91
         case .shakuhachi: 0.92
+        case .ocarina, .xun: 0.5
         }
     }
 
@@ -852,8 +852,6 @@ enum WindFigureGeometry {
         guard let holeIndex, holeCount > 0 else { return outletFraction(kind) }
         let index = min(max(holeIndex, 0), holeCount - 1)
         switch kind {
-        case .dizi where holeCount == diziHoles.count:
-            return diziHoles[index]
         case .shakuhachi where holeCount == shakuhachiHoles.count:
             return shakuhachiHoles[index]
         default:
@@ -868,8 +866,364 @@ enum WindFigureGeometry {
     }
 }
 
-/// 竖向管身线稿：洞箫（斜切吹口 + U 形山口）、竹笛（吹孔 + 膜孔 + 缠线，六孔 3+3 分组）、
-/// 尺八（歌口 + 竹节 + 竹根）。孔心与右侧指法行共用 [WindFigureGeometry]。
+/// 设计画布与指孔用同一变换。竖管的高度跟随指法表，横笛与容器笛等比缩放。
+private struct WindArt {
+    let kind: WindFigureKind
+    let size: CGSize
+    let sx: CGFloat
+    let sy: CGFloat
+    let origin: CGPoint
+
+    init(_ kind: WindFigureKind, _ size: CGSize) {
+        self.kind = kind
+        self.size = size
+        let design: CGSize = switch kind {
+        case .ocarina: CGSize(width: 320, height: 230)
+        case .xun: CGSize(width: 220, height: 275)
+        case .dizi: CGSize(width: 640, height: 120)
+        default: CGSize(width: 100, height: 400)
+        }
+        let fit = min(size.width / design.width, size.height / design.height)
+        sx = kind == .shakuhachi ? min(fit * 0.88, size.width / 100) : fit
+        sy = kind.wide ? fit : size.height / 400
+        origin = CGPoint(x: (size.width - design.width * sx) / 2, y: (size.height - design.height * sy) / 2)
+    }
+
+    private var ports: [(CGFloat, CGFloat, CGFloat)] {
+        switch kind {
+        case .ocarina: [
+            (54, 130, 10),
+            (91, 114, 12),
+            (127, 104, 12),
+            (165, 108, 13),
+            (125, 130, 7),
+            (196, 93, 12),
+            (231, 87, 12),
+            (262, 96, 12),
+            (285, 118, 10),
+            (224, 111, 7),
+            (130, 206, 10),
+            (190, 206, 10),
+        ]
+        case .xun: [
+            (82, 174, 11),
+            (80, 144, 11),
+            (68, 114, 11),
+            (54, 86, 10),
+            (138, 174, 11),
+            (140, 144, 11),
+            (152, 114, 11),
+            (166, 86, 10),
+            (80, 250, 10),
+            (140, 250, 10),
+        ]
+        case .dizi: [
+            (491, 41, 11),
+            (457, 41, 11),
+            (423, 41, 11),
+            (355, 41, 11),
+            (321, 41, 11),
+            (287, 41, 10),
+        ]
+        default: []
+        }
+    }
+
+    func port(_ index: Int, _ count: Int, _ back: Bool) -> (CGPoint, CGFloat)? {
+        if kind.wide {
+            let points = ports
+            guard points.indices.contains(index) else { return nil }
+            let (x, y, radius) = points[index]
+            return (CGPoint(x: origin.x + x * sx, y: origin.y + y * sy), radius * sx)
+        }
+        let x: CGFloat = back ? 87 : (index == 0 && kind == .xiao ? 46 : 50)
+        let y = WindFigureGeometry.centerY(kind, holeIndex: index, holeCount: count, height: size.height)
+        return (CGPoint(x: origin.x + x * sx, y: y), 9 * sx)
+    }
+
+    func paint(_ canvas: GraphicsContext) {
+        guard sx > 0, sy > 0 else { return }
+        var ctx = canvas
+        ctx.translateBy(x: origin.x, y: origin.y)
+        ctx.scaleBy(x: sx, y: sy)
+        WindSurface(ctx: ctx, kind: kind).paint()
+    }
+}
+
+private struct WindSurface {
+    let ctx: GraphicsContext
+    let kind: WindFigureKind
+    func paint() {
+        switch kind {
+        case .ocarina: ocarina()
+        case .xun: xun()
+        case .dizi: dizi()
+        case .xiao: xiao()
+        case .shakuhachi: shakuhachi()
+        }
+    }
+
+    private let BAMBOO: [UInt32] = [0x743815, 0xDB852C, 0xFFDF89, 0xE6A348, 0xA54A19, 0x603117]
+    private let BONE: [UInt32] = [0xB89668, 0xF5DFB1, 0xFFFFEC, 0xEBD2A7, 0xAA7954]
+    private let BRONZE: [UInt32] = [0x562A15, 0xE39928, 0xFFF6AB, 0xBD742A, 0x643315]
+    private let SILVER: [UInt32] = [0x584F4B, 0xEDEDEA, 0xA89889, 0xFFFFEE, 0x746564]
+    private let HORN: [UInt32] = [0x130E14, 0x36242A, 0x705553, 0x2D1822, 0x0D0B13]
+    private let PURPLE: [UInt32] = [0x1A111F, 0x54313E, 0x895348, 0x4B2937, 0x271A2A, 0x140F17]
+    private let ROOT: [UInt32] = [0x5A2B12, 0xCA8540, 0xFDE1A0, 0xE0AD66, 0xA16530, 0x633520]
+
+    private func contour(_ x: Int, _ y: Int, _ c: Int...) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: x, y: y))
+        for i in stride(from: 0, to: c.count, by: 6) {
+            p.addCurve(to: CGPoint(x: c[i+4], y: c[i+5]), control1: CGPoint(x: c[i], y: c[i+1]),
+                       control2: CGPoint(x: c[i+2], y: c[i+3]))
+        }
+        return p
+    }
+
+    private func stroke(_ path: Path, _ color: UInt32, _ width: Int) {
+        ctx.stroke(path, with: .color(Finish.rgb(color)), style: StrokeStyle(lineWidth: CGFloat(width), lineCap: .round))
+    }
+
+    private func fill(_ path: Path, _ color: UInt32) {
+        ctx.fill(path, with: .color(Finish.rgb(color)))
+    }
+
+    private func oval(_ x: Int, _ y: Int, _ rx: Int, _ ry: Int, _ color: UInt32) {
+        fill(Path(ellipseIn: CGRect(x: x-rx, y: y-ry, width: rx*2, height: ry*2)), color)
+    }
+
+    private func line(_ x: Int, _ y: Int, _ u: Int, _ v: Int, _ color: UInt32, _ width: Int) {
+        var p = Path()
+        p.move(to: CGPoint(x: x, y: y))
+        p.addLine(to: CGPoint(x: u, y: v))
+        stroke(p, color, width)
+    }
+
+    private func band(_ x: Int, _ y: Int, _ w: Int, _ h: Int, _ stops: [UInt32]) {
+        let rect = CGRect(x: x, y: y, width: w, height: h)
+        let end = kind == .dizi ? CGPoint(x: x, y: y+h) : CGPoint(x: x+w, y: y)
+        let path = Path(roundedRect: rect, cornerRadius: min(3, CGFloat(min(w,h)) / 2))
+        let longTube = w > 300 || h > 300
+        if longTube {
+            ctx.fill(path.offsetBy(dx: 2, dy: 4), with: .color(Finish.recess.opacity(0.2)))
+        }
+        ctx.fill(path, with: .linearGradient(Gradient(colors: stops.map(Finish.rgb)), startPoint: rect.origin, endPoint: end))
+        guard longTube else { return }
+        func point(_ t: CGFloat, _ v: CGFloat) -> CGPoint {
+            CGPoint(x: rect.minX + (w > h ? t : v), y: rect.minY + (w > h ? v : t))
+        }
+        for i in 1...23 {
+            let u = CGFloat(i * min(w, h)) / 24
+            let a = CGFloat(i * 59 % 190)
+            let b = a + 120 + CGFloat(i * 79 % 60)
+            var grain = Path()
+            grain.move(to: point(a, u))
+            grain.addLine(to: point(b, u + 0.7))
+            let tint = i % 3 == 0 ? Finish.pearl.opacity(0.18) : Finish.recess.opacity(0.17)
+            ctx.stroke(grain, with: .color(tint), lineWidth: 0.7)
+        }
+    }
+
+    private func shell(_ path: Path, _ x: Int, _ y: Int, _ r: Int, _ colors: UInt32...) {
+        let gradient = Gradient(colors: colors.map(Finish.rgb))
+        ctx.fill(path.offsetBy(dx: 2, dy: 4), with: .color(Finish.recess.opacity(0.18)))
+        ctx.fill(path, with: .radialGradient(gradient, center: CGPoint(x: x, y: y), startRadius: 0, endRadius: CGFloat(r)))
+        var clipped = ctx
+        clipped.clip(to: path)
+        clipped.stroke(path, with: .color(Finish.pearl.opacity(0.32)), lineWidth: 5)
+        if kind == .xun {
+            for i in 1...520 {
+                let dot = CGRect(x: i * 53 % 191, y: i * i % 223, width: 2, height: 2)
+                let tint = i % 3 == 0 ? Finish.pearl.opacity(0.18) : Finish.recess.opacity(0.13)
+                clipped.fill(Path(ellipseIn: dot), with: .color(tint))
+            }
+        }
+    }
+
+    private func cane(_ path: Path) {
+        let gradient = Gradient(colors: ROOT.map(Finish.rgb))
+        ctx.fill(path, with: .linearGradient(gradient, startPoint: CGPoint(x: 26, y: 0), endPoint: CGPoint(x: 74, y: 0)))
+        var clipped = ctx
+        clipped.clip(to: path)
+        for i in 1...100 {
+            let dot = CGRect(x: 27 + i * 11 % 45, y: i * i % 397, width: 2, height: 4)
+            clipped.fill(Path(ellipseIn: dot), with: .color(Finish.recess.opacity(0.2)))
+        }
+    }
+
+    private func ocarina() {
+        // 偏心风道向上收口，腹腔从长尾渐宽，右侧鼓起。
+        let body = contour(11, 135,
+            30, 107, 70, 77, 134, 65,
+            147, 61, 157, 17, 166, 9,
+            174, 6, 201, 11, 202, 17,
+            203, 35, 191, 49, 206, 52,
+            277, 43, 324, 74, 307, 122,
+            290, 174, 208, 185, 144, 166,
+            94, 151, 58, 159, 15, 151,
+            7, 149, 6, 142, 11, 135)
+        shell(body, 125, 65, 183, 0xCBF4E2, 0x54B6A8, 0x157A80, 0x103547)
+        stroke(contour(153, 66, 165, 47, 166, 24, 173, 16), 0xDAFFF1, 5)
+        stroke(contour(167, 12, 176, 11, 195, 15, 199, 18), 0x173C40, 5)
+        stroke(contour(198, 67, 238, 56, 285, 67, 293, 92), 0xACEEE0, 4)
+        stroke(contour(93, 88, 112, 77, 134, 76, 149, 74), 0xF2FFF3, 3)
+        oval(69, 99, 10, 4, 0xDEF6E1)
+        // 釉下金枝和叶纹沿腹线延伸。
+        stroke(contour(75, 143, 169, 137, 204, 202, 293, 128), 0xE7C88A, 2)
+        stroke(contour(217, 159, 221, 142, 235, 135, 249, 130), 0xE7C88A, 2)
+        fill(contour(231, 141, 222, 139, 225, 126, 230, 122, 233, 127, 235, 132, 231, 141), 0xF1D497)
+        fill(contour(229, 145, 239, 137, 253, 138, 263, 140, 253, 145, 238, 150, 229, 145), 0xF1D497)
+        oval(25, 139, 5, 4, 0x082E38)
+        thumbRest(160, 206, 0x145E61, 0x59B3A1)
+    }
+
+    private func xun() {
+        // 正面向上展示吹口，指序从足部向上。
+        let body = contour(92, 12,
+            100, 6, 120, 6, 128, 12,
+            160, 36, 198, 90, 191, 156,
+            188, 188, 172, 217, 150, 222,
+            129, 227, 91, 227, 70, 222,
+            48, 217, 32, 188, 29, 156,
+            22, 90, 60, 36, 92, 12)
+        shell(body, 77, 75, 152, 0xFFD196, 0xCF7542, 0x923D26, 0x401F1C)
+        oval(110, 15, 19, 8, 0xEEAC6D)
+        oval(110, 15, 14, 6, 0x371B1A)
+        oval(109, 13, 11, 3, 0x170E11)
+        stroke(contour(60, 53, 84, 63, 136, 63, 160, 53), 0x713423, 3)
+        stroke(contour(57, 57, 89, 69, 131, 69, 163, 57), 0xF5BB7A, 2)
+        stroke(contour(39, 186, 78, 204, 142, 204, 181, 186), 0x60261E, 4)
+        stroke(contour(46, 197, 84, 213, 136, 213, 174, 197), 0xEFA967, 2)
+        stroke(contour(52, 205, 78, 217, 142, 217, 168, 205), 0x53221C, 4)
+        // 刻划菱纹。
+        diamond(110, 94, 10, 17)
+        diamond(110, 131, 15, 20)
+        diamond(110, 169, 9, 13)
+        oval(110, 131, 5, 7, 0x71341D)
+        thumbRest(110, 250, 0x75331F, 0xD6804A)
+    }
+
+    private func thumbRest(_ x: Int, _ y: Int, _ edge: UInt32, _ glaze: UInt32) {
+        oval(x, y, 58, 20, edge)
+        oval(x, y - 2, 56, 17, glaze)
+        stroke(contour(x - 35, y - 12, x - 19, y - 17, x + 19, y - 17, x + 35, y - 12), 0xFFE4B0, 2)
+        diamond(x, y, 5, 8)
+    }
+
+    private func diamond(_ x: Int, _ y: Int, _ w: Int, _ h: Int) {
+        line(x, y - h, x - w, y, 0x6B301F, 3)
+        line(x, y - h, x + w, y, 0x6B301F, 3)
+        line(x, y + h, x - w, y, 0xFFCE83, 2)
+        line(x, y + h, x + w, y, 0xFFCE83, 2)
+    }
+
+    private func dizi() {
+        band(8, 25, 624, 33, BAMBOO)
+        line(18, 33, 624, 33, 0xFEE3A0, 2)
+        line(18, 48, 624, 49, 0xB36D29, 1)
+        band(5, 24, 51, 35, HORN)
+        band(9, 24, 11, 35, BONE)
+        band(50, 24, 9, 35, BONE)
+        band(582, 24, 50, 35, HORN)
+        band(583, 24, 8, 35, BONE)
+        band(621, 24, 10, 35, BONE)
+        for x in [69, 92, 145, 176, 226, 269, 300, 334, 373, 396, 437, 471, 507, 567] {
+            band(x, 24, 7, 35, HORN)
+            line(x + 2, 25, x + 2, 57, 0xBA5140, 1)
+        }
+        band(247, 23, 20, 37, BRONZE)
+        band(252, 23, 10, 37, SILVER)
+        line(257, 23, 257, 59, 0x48342D, 2)
+        oval(122, 41, 12, 10, 0xFFD588)
+        oval(122, 40, 11, 9, 0x241517)
+        oval(205, 41, 12, 10, 0x8F5026)
+        oval(205, 40, 11, 9, 0xFFF1C7)
+        line(199, 38, 211, 38, 0xDCC597, 1)
+        line(199, 42, 211, 42, 0xDCC597, 1)
+        oval(541, 41, 6, 6, 0x291B1D)
+        oval(558, 41, 5, 5, 0x291B1D)
+        stroke(contour(600, 25, 596, 98, 561, 72, 544, 97), 0x94202A, 4)
+        oval(541, 98, 10, 9, 0x145747)
+        oval(538, 95, 4, 3, 0x72C7AA)
+        fill(contour(532, 99, 515, 99, 492, 96, 466, 110, 487, 116, 520, 119, 532, 105), 0xA01E2C)
+        stroke(contour(526, 103, 510, 105, 497, 104, 477, 109), 0xF4623A, 2)
+        band(525, 95, 5, 15, BRONZE)
+    }
+
+    private func xiao() {
+        band(36, 11, 28, 376, PURPLE)
+        line(44, 19, 43, 380, 0xA67661, 1)
+        line(56, 19, 57, 379, 0x42212A, 1)
+        for y in [58, 132, 227, 325, 369] {
+            band(34, y, 32, 6, PURPLE)
+            line(35, y + 1, 65, y + 1, 0xCEA17A, 1)
+        }
+        oval(50, 12, 15, 6, 0xDEA767)
+        oval(50, 12, 12, 4, 0x130E14)
+        stroke(contour(43, 14, 45, 34, 55, 34, 57, 14), 0xF3C77F, 3)
+        fill(contour(44, 12, 45, 31, 55, 31, 56, 12), 0x150F13)
+        band(35, 37, 30, 8, HORN)
+        band(35, 40, 30, 2, BRONZE)
+        oval(44, 341, 3, 4, 0x10090B)
+        oval(56, 341, 3, 4, 0x10090B)
+        oval(50, 352, 3, 4, 0x10090B)
+        band(35, 377, 30, 9, BONE)
+        oval(50, 387, 15, 4, 0x372421)
+        oval(50, 387, 11, 2, 0x170E12)
+        stroke(contour(38, 326, 2, 305, 10, 339, 12, 344), 0x842031, 3)
+        oval(12, 345, 7, 7, 0x247160)
+        oval(10, 343, 3, 2, 0x9AD3AD)
+        fill(contour(11, 351, 4, 363, 10, 374, 3, 390, 11, 393, 18, 391, 23, 390, 15, 378, 22, 360, 14, 351), 0x9F1F31)
+        line(13, 354, 12, 388, 0xEF5D38, 2)
+        band(7, 354, 12, 4, BRONZE)
+    }
+
+    private func shakuhachi() {
+        let body = contour(28, 15,
+            31, 103, 37, 244, 28, 327,
+            27, 348, 19, 370, 12, 381,
+            37, 393, 69, 396, 88, 381,
+            72, 345, 67, 333, 68, 277,
+            69, 218, 68, 106, 73, 15)
+        cane(body)
+        oval(50, 14, 23, 8, 0xE8BB74)
+        oval(50, 14, 18, 6, 0x301718)
+        fill(contour(29, 15, 39, 33, 61, 33, 72, 15, 69, 29, 60, 35, 50, 40, 38, 35, 34, 26, 29, 15), 0x231A1C)
+        stroke(contour(31, 14, 40, 27, 60, 27, 70, 14), 0xFFF1BB, 2)
+        node(64, 22)
+        node(120, 21)
+        band(29, 158, 42, 18, HORN)
+        band(29, 159, 42, 3, BRONZE)
+        band(29, 172, 42, 3, BRONZE)
+        band(29, 166, 42, 2, SILVER)
+        node(249, 20)
+        node(290, 22)
+        root(329, 24)
+        root(346, 27)
+        root(362, 32)
+        root(377, 38)
+        oval(50, 386, 36, 7, 0x794324)
+        oval(50, 386, 24, 4, 0x28181A)
+    }
+
+    private func node(_ y: Int, _ w: Int) {
+        band(50 - w, y, w * 2, 7, ROOT)
+        stroke(contour(50 - w, y, 43, y + 4, 55, y + 5, 50 + w, y), 0x865028, 2)
+        stroke(contour(50 - w, y + 1, 43, y + 6, 55, y + 7, 50 + w, y + 1), 0xFCD581, 1)
+    }
+
+    private func root(_ y: Int, _ w: Int) {
+        node(y, w)
+        for i in -2...2 {
+            let x = 50 + i * (w - 3) / 2
+            oval(x, y - 3, 4, 5, 0x764428)
+            oval(x, y - 3, 3, 3, 0xC08341)
+            oval(x, y - 4, 2, 2, 0x502B1B)
+        }
+    }
+}
+
 struct WindTubeFigure: View {
     let kind: WindFigureKind
     let holes: [HoleMark]
@@ -879,25 +1233,15 @@ struct WindTubeFigure: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let size = geometry.size
-            let radius = holeRadius(width: size.width)
-            let tubeX = size.width * 0.46
+            let art = WindArt(kind, geometry.size)
             ZStack {
-                Canvas { ctx, size in drawTube(ctx, size: size, radius: radius) }
+                Canvas { ctx, _ in art.paint(ctx) }
                 ForEach(Array(holes.enumerated()), id: \.offset) { index, mark in
-                    let isBack = index >= holes.count - backHoleCount
-                    fingerHole(mark: mark, isBack: isBack, diameter: radius * 2)
-                        .position(
-                            x: kind == .xiao && index == 0 && !isBack
-                                ? tubeX - tubeWidth(size.width, radius) * 0.07
-                                : tubeX,
-                            y: WindFigureGeometry.centerY(
-                                kind,
-                                holeIndex: index,
-                                holeCount: holes.count,
-                                height: size.height
-                            )
-                        )
+                    let back = index >= holes.count - backHoleCount
+                    if let (point, radius) = art.port(index, holes.count, back) {
+                        fingerHole(mark: mark, isBack: back, diameter: radius * 2)
+                            .position(point)
+                    }
                 }
             }
         }
@@ -905,206 +1249,23 @@ struct WindTubeFigure: View {
         .accessibilityLabel(accessibilityText)
     }
 
-    private func holeRadius(width: CGFloat) -> CGFloat {
-        min(max(width * 0.085, 5), 11)
-    }
-
-    private func tubeWidth(_ width: CGFloat, _ radius: CGFloat) -> CGFloat {
-        switch kind {
-        case .xiao: max(width * 0.30, radius * 2.8)
-        case .dizi: max(width * 0.26, radius * 2.6)
-        case .shakuhachi: max(width * 0.30, radius * 2.8)
-        }
-    }
-
-    private var edge: Color { highlighted ? ink.accent : ink.line }
-    private var edgeWidth: CGFloat { highlighted ? 2 : 1.5 }
-
-    private func drawTube(_ ctx: GraphicsContext, size: CGSize, radius: CGFloat) {
-        switch kind {
-        case .xiao: drawXiao(ctx, size: size, radius: radius)
-        case .dizi: drawDizi(ctx, size: size, radius: radius)
-        case .shakuhachi: drawShakuhachi(ctx, size: size, radius: radius)
-        }
-    }
-
-    private func tubeRing(_ ctx: GraphicsContext, x: CGFloat, y: CGFloat, width: CGFloat, height: CGFloat, finish: Finish) {
-        let half = width * 0.55
-        var ring = Path()
-        ring.move(to: CGPoint(x: x - half, y: y - height / 2))
-        ring.addQuadCurve(to: CGPoint(x: x + half, y: y - height / 2), control: CGPoint(x: x, y: y))
-        ring.addLine(to: CGPoint(x: x + half, y: y + height / 2))
-        ring.addQuadCurve(to: CGPoint(x: x - half, y: y + height / 2), control: CGPoint(x: x, y: y + height))
-        ring.closeSubpath()
-        ctx.material(ring, finish)
-        ctx.stroke(ring, with: .color(recess.opacity(0.68)), lineWidth: 0.55)
-    }
-
-    private func drawXiao(_ ctx: GraphicsContext, size: CGSize, radius: CGFloat) {
-        let w = tubeWidth(size.width, radius)
-        let x = size.width * 0.46
-        let top = size.height * 0.08
-        let bottom = size.height * 0.90
-        let body = Path(
-            roundedRect: CGRect(x: x - w / 2, y: top, width: w, height: bottom - top),
-            cornerRadius: w * 0.28
-        )
-        ctx.material(body, .purpleBamboo, grain: 12)
-        ctx.stroke(body, with: .color(edge), lineWidth: edgeWidth)
-        let mouth = Path(ellipseIn: CGRect(x: x - w / 2, y: top - radius * 0.48, width: w, height: radius))
-        ctx.fill(mouth, with: .color(recess))
-        ctx.stroke(mouth, with: .color(pearl), lineWidth: 1.4)
-        for y in [top + radius * 1.45, bottom - radius * 1.55] {
-            tubeRing(ctx, x: x, y: y, width: w, height: radius * 0.64, finish: .steel)
-        }
-        var notch = Path()
-        notch.move(to: CGPoint(x: x - radius * 0.75, y: top - radius * 0.15))
-        notch.addQuadCurve(
-            to: CGPoint(x: x + radius * 0.75, y: top - radius * 0.15),
-            control: CGPoint(x: x, y: top + radius * 1.1)
-        )
-        ctx.fill(notch, with: .color(recess))
-        ctx.stroke(notch, with: .color(pearl), style: StrokeStyle(lineWidth: 2, lineCap: .round))
-        let outlet = Path(ellipseIn: CGRect(
-            x: x - w / 2, y: bottom + radius * 0.2 - radius * 0.55, width: w, height: radius * 1.1
-        ))
-        ctx.fill(outlet, with: .color(recess))
-        ctx.stroke(outlet, with: .color(edge), lineWidth: 2)
-    }
-
-    private func drawDizi(_ ctx: GraphicsContext, size: CGSize, radius: CGFloat) {
-        let w = tubeWidth(size.width, radius)
-        let x = size.width * 0.46
-        let h = size.height
-        let top = h * 0.025
-        let bottom = h * 0.955
-        let body = Path(
-            roundedRect: CGRect(x: x - w / 2, y: top, width: w, height: bottom - top),
-            cornerRadius: w * 0.4
-        )
-        ctx.material(body, .goldBamboo, grain: 12)
-        ctx.stroke(body, with: .color(edge), lineWidth: edgeWidth)
-
-        for y in [top, bottom] {
-            tubeRing(ctx, x: x, y: y, width: w, height: min(h * 0.024, radius * 0.7), finish: .steel)
-        }
-        // 缠线：两端护箍与 3+3 指孔之间的一道，提示左右手分组。
-        for band in [0.045, 0.115, 0.53, 0.86, 0.935] as [CGFloat] {
-            ctx.fill(Path(CGRect(x: x - w / 2, y: h * band - 2.4, width: w, height: 4.8)), with: .color(recess))
-            for offset in [-1.6, 1.6] as [CGFloat] {
-                var line = Path()
-                line.move(to: CGPoint(x: x - w / 2, y: h * band + offset))
-                line.addLine(to: CGPoint(x: x + w / 2, y: h * band + offset))
-                ctx.stroke(line, with: .color(pearl), lineWidth: 0.65)
-            }
-        }
-
-        let embouchure = Path(ellipseIn: CGRect(
-            x: x - radius * 0.95, y: h * 0.075 - radius * 0.7, width: radius * 1.9, height: radius * 1.4
-        ))
-        ctx.fill(embouchure, with: .color(recess))
-        ctx.stroke(embouchure, with: .color(pearl), lineWidth: 2)
-
-        let membraneR = radius * 0.8
-        let membrane = Path(ellipseIn: CGRect(
-            x: x - membraneR, y: h * 0.165 - membraneR, width: membraneR * 2, height: membraneR * 2
-        ))
-        ctx.fill(membrane, with: .color(ink.back.opacity(0.28)))
-        ctx.stroke(membrane, with: .color(ink.back), lineWidth: 1.2)
-        var crinkle = Path()
-        crinkle.move(to: CGPoint(x: x - membraneR * 0.55, y: h * 0.165))
-        crinkle.addQuadCurve(
-            to: CGPoint(x: x + membraneR * 0.55, y: h * 0.165),
-            control: CGPoint(x: x, y: h * 0.165 - membraneR * 0.6)
-        )
-        ctx.stroke(crinkle, with: .color(ink.back), lineWidth: 0.8)
-
-        let ventR = radius * 0.5
-        for dx in [-w * 0.22, w * 0.22] {
-            let vent = Path(ellipseIn: CGRect(
-                x: x + dx - ventR, y: h * 0.885 - ventR, width: ventR * 2, height: ventR * 2
-            ))
-            ctx.stroke(vent, with: .color(ink.line), lineWidth: 1.2)
-        }
-    }
-
-    private func drawShakuhachi(_ ctx: GraphicsContext, size: CGSize, radius: CGFloat) {
-        let x = size.width * 0.46
-        let h = size.height
-        let topW = tubeWidth(size.width, radius)
-        let bottomW = topW * 1.22
-        let top = h * 0.03
-        let rootStart = h * 0.86
-        let bottom = h * 0.955
-        var body = Path()
-        body.move(to: CGPoint(x: x - topW / 2, y: top))
-        body.addLine(to: CGPoint(x: x + topW / 2, y: top))
-        body.addLine(to: CGPoint(x: x + bottomW / 2, y: rootStart))
-        body.addQuadCurve(
-            to: CGPoint(x: x + bottomW / 2 - 1, y: bottom),
-            control: CGPoint(x: x + bottomW / 2 + topW * 0.22, y: (rootStart + bottom) / 2)
-        )
-        body.addQuadCurve(
-            to: CGPoint(x: x - bottomW / 2 + 1, y: bottom),
-            control: CGPoint(x: x, y: bottom + radius * 0.5)
-        )
-        body.addQuadCurve(
-            to: CGPoint(x: x - bottomW / 2, y: rootStart),
-            control: CGPoint(x: x - bottomW / 2 - topW * 0.22, y: (rootStart + bottom) / 2)
-        )
-        body.closeSubpath()
-        ctx.material(body, .rootBamboo, grain: 14)
-        ctx.stroke(body, with: .color(edge), style: StrokeStyle(lineWidth: edgeWidth, lineJoin: .round))
-
-        var utaguchi = Path()
-        utaguchi.move(to: CGPoint(x: x - topW * 0.26, y: top))
-        utaguchi.addLine(to: CGPoint(x: x - topW * 0.12, y: top + radius * 1.1))
-        utaguchi.addLine(to: CGPoint(x: x + topW * 0.12, y: top + radius * 1.1))
-        utaguchi.addLine(to: CGPoint(x: x + topW * 0.26, y: top))
-        ctx.fill(utaguchi, with: .color(recess))
-        ctx.stroke(utaguchi, with: .color(pearl), style: StrokeStyle(lineWidth: 1.8, lineJoin: .round))
-
-        for node in [0.13, 0.255, 0.415, 0.625, 0.84, 0.89, 0.925] as [CGFloat] {
-            let y = h * node
-            let halfWidth = (topW + (bottomW - topW) * (y - top) / (rootStart - top)) / 2
-            tubeRing(ctx, x: x, y: y, width: halfWidth * (node > 0.86 ? 2.38 : 2),
-                     height: min(h * 0.022, radius * 0.55), finish: .rootBamboo)
-            for offset in [-1.4, 1.4] as [CGFloat] {
-                var line = Path()
-                line.move(to: CGPoint(x: x - halfWidth, y: y + offset))
-                line.addQuadCurve(
-                    to: CGPoint(x: x + halfWidth, y: y + offset),
-                    control: CGPoint(x: x, y: y + offset + radius * 0.35)
-                )
-                ctx.stroke(line, with: .color(offset < 0 ? pearl : recess.opacity(0.62)), lineWidth: 1)
-            }
-        }
-
-        let outlet = Path(ellipseIn: CGRect(
-            x: x - bottomW * 0.34, y: bottom - radius * 0.45, width: bottomW * 0.68, height: radius * 0.9
-        ))
-        ctx.fill(outlet, with: .color(recess))
-        ctx.stroke(outlet, with: .color(edge), lineWidth: 1.6)
-    }
-
     @ViewBuilder
     private func fingerHole(mark: HoleMark, isBack: Bool, diameter: CGFloat) -> some View {
-        // 孔位固定中性墨色，命中信号只体现在管身描边上。
-        let color = isBack ? ink.back : ink.ink
+        let color = isBack ? ink.back : (highlighted ? ink.accent : ink.ink)
         ZStack {
-            Circle().fill(recess.opacity(0.65)).padding(-1.7).offset(y: 1)
-            Circle().fill(pearl).padding(-1.1)
+            Circle().fill(recess.opacity(0.65)).padding(-diameter * 0.105).offset(y: 1)
+            Circle().fill(pearl).padding(-diameter * 0.06)
             switch mark {
             case .closed:
                 Circle().fill(color)
             case .open:
                 Circle()
                     .fill(ink.surface)
-                    .overlay(Circle().stroke(color, lineWidth: 2))
+                    .overlay(Circle().strokeBorder(color, lineWidth: diameter * 0.11))
             case .half:
                 Circle()
                     .fill(ink.surface)
-                    .overlay(Circle().stroke(color, lineWidth: 2))
+                    .overlay(Circle().strokeBorder(color, lineWidth: diameter * 0.11))
                 Circle()
                     .fill(color)
                     .mask(alignment: .bottom) {
@@ -1115,24 +1276,19 @@ struct WindTubeFigure: View {
         .frame(width: diameter, height: diameter)
     }
 
-    private var instrumentName: String {
-        switch kind {
-        case .xiao: "洞箫"
-        case .dizi: "竹笛"
-        case .shakuhachi: "尺八"
-        }
-    }
-
     private var accessibilityText: String {
         let parts = holes.enumerated().map { index, mark -> String in
-            let name = index >= holes.count - backHoleCount ? "背孔" : "第\(index + 1)孔"
+            let name: String
+            if index < holes.count - backHoleCount { name = "第\(index + 1)孔" }
+            else if backHoleCount == 1 { name = "背孔" }
+            else { name = index == holes.count - 1 ? "右背孔" : "左背孔" }
             switch mark {
             case .closed: return "\(name)闭"
             case .open: return "\(name)开"
             case .half: return "\(name)半开"
             }
         }
-        return "\(holes.count)孔\(instrumentName)，" + parts.joined(separator: "，")
+        return "\(holes.count)孔\(kind.displayName)，" + parts.joined(separator: "，")
     }
 }
 
@@ -1195,6 +1351,20 @@ struct InstrumentGlyph: View {
                 p.move(to: CGPoint(x: 3.5, y: y - 0.4))
                 p.addLine(to: CGPoint(x: 18.5, y: y))
             }
+        case "ocarina":
+            p.move(to: CGPoint(x: 2, y: 15))
+            p.addLine(to: CGPoint(x: 10, y: 9))
+            p.addLine(to: CGPoint(x: 13, y: 4))
+            p.addLine(to: CGPoint(x: 16, y: 5))
+            p.addLine(to: CGPoint(x: 16, y: 8))
+            p.addCurve(to: CGPoint(x: 13, y: 19), control1: CGPoint(x: 26, y: 7), control2: CGPoint(x: 24, y: 21))
+            p.addLine(to: CGPoint(x: 2, y: 16))
+            p.closeSubpath()
+        case "xun":
+            p.move(to: CGPoint(x: 10, y: 3))
+            p.addCurve(to: CGPoint(x: 12, y: 22), control1: CGPoint(x: 3, y: 8), control2: CGPoint(x: 1, y: 22))
+            p.addCurve(to: CGPoint(x: 14, y: 3), control1: CGPoint(x: 23, y: 22), control2: CGPoint(x: 21, y: 8))
+            p.closeSubpath()
         case "zhudi":
             p.move(to: CGPoint(x: 3, y: 19))
             p.addLine(to: CGPoint(x: 19, y: 3))
@@ -1271,6 +1441,15 @@ struct InstrumentGlyph: View {
             for step in 0..<3 { dot(12.6 - CGFloat(step) * 1.9, 11.4 + CGFloat(step) * 1.9, 0.75) }
         case "dongxiao":
             for step in 0..<4 { dot(12, 8.5 + CGFloat(step) * 3.2, 0.8) }
+        case "ocarina":
+            dot(9, 14, 1)
+            dot(13, 12, 1)
+            dot(17, 14, 1)
+        case "xun":
+            for x in [9, 15] as [CGFloat] {
+                dot(x, 11, 1)
+                dot(x, 15, 1)
+            }
         case "guqin", "shakuhachi": break
         default:
             dot(12, 11.5, 0.75)

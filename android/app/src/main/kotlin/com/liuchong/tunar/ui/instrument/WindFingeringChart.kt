@@ -17,6 +17,7 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -64,6 +65,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -288,7 +290,7 @@ private fun WindChromaticDialog(
                         notes = state.detailNotes,
                         holeCount = state.holeCount,
                         backHoleCount = state.backHoleCount,
-                        title = "${state.detailKeyDisplay} · 十二孔位三音区",
+                        title = if (state.windFigure.vessel) state.detailKeyDisplay else "${state.detailKeyDisplay} · 十二孔位三音区",
                         previewFingeringId = state.detailPreviewFingeringId,
                         tongyinDegree = state.detailTongyinDegree,
                         transposable = state.supportsTongyin,
@@ -348,7 +350,10 @@ internal fun WindFingeringTable(
         dragOffset = progress.residualOffsetPx
         pendingSteps += progress.committedSteps
     }
-    val displayedTitle = if (pendingSteps != 0 && title.contains(" · ")) {
+    val displayedTitle = if (figure.vessel && displayedNote != null) {
+        val name = displayedNote.noteName.replace("#", "♯")
+        String.format(java.util.Locale.US, "%s  ·  %.1f Hz", name, displayedNote.freqHz)
+    } else if (pendingSteps != 0 && title.contains(" · ")) {
         val nextDegree = steppedTongyinDegree(tongyinDegree, pendingSteps, naturalScaleOnly)
         val tongyin = SOLFEGE_STEPS[nextDegree]
         val suffix = title.substring(title.indexOf(" · "))
@@ -406,6 +411,71 @@ internal fun WindFingeringTable(
         }
 
         BoxWithConstraints(modifier = Modifier.fillMaxWidth().weight(1f)) {
+            val dragModifier = if (transposable) {
+                Modifier.draggable(
+                    state = dragState,
+                    orientation = Orientation.Vertical,
+                    onDragStarted = {
+                        scope.launch {
+                            settleOffset.stop()
+                            settleOffset.snapTo(0f)
+                        }
+                    },
+                    onDragStopped = {
+                        val committed = tongyinDragSteps(dragOffset, thresholdPx)
+                        val total = pendingSteps + committed
+                        pendingSteps = 0
+                        if (total != 0) onStepTongyin(total)
+                        val snapStart = dragOffset + committed * thresholdPx
+                        scope.launch {
+                            settleOffset.snapTo(snapStart)
+                            dragOffset = 0f
+                            settleOffset.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = 650f))
+                        }
+                    },
+                )
+            } else {
+                Modifier
+            }
+            if (figure.wide) {
+                val diagram: @Composable (Modifier) -> Unit = { bounds ->
+                    WindTubeFigure(figure, normalizedDiagramHoles(displayedNote, holeCount), backHoleCount,
+                        displayedNote?.active == true, ink, bounds)
+                }
+                val diagramHeight = (maxHeight * 0.25f).coerceAtMost(maxWidth * 0.21f)
+                val pitchWidth = (maxWidth * 0.45f).coerceIn(128.dp, 240.dp)
+                val gridHeight = if (figure.vessel) maxHeight else maxHeight - diagramHeight
+                val rowHeight = ((gridHeight - 18.dp) / (if (naturalScaleOnly) 7 else 12)).coerceIn(CELL_HEIGHT, 44.dp)
+                val grid: @Composable (Modifier) -> Unit = { bounds ->
+                    Row(bounds.verticalScroll(rememberScrollState())) {
+                        WindRegister.entries.take(if (figure.vessel) 2 else 3).forEach { register ->
+                            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(figure.registerTitle(register), color = ink.inkFaint, fontSize = 10.sp,
+                                    lineHeight = 14.sp, fontWeight = FontWeight.Medium)
+                                notes.filter { it.register == register }.sortedBy { it.midi }.forEach { note ->
+                                    RegisterCell(note, figure.registerTitle(register),
+                                        note.fingeringId == previewFingeringId, pendingSteps, naturalScaleOnly,
+                                        transposable, { onPreview(note.fingeringId) }, onStepTongyin,
+                                        { dragOffset + settleOffset.value }, ink,
+                                        cellHeight = rowHeight, vessel = figure.vessel, badgeDrag = dragModifier)
+                                }
+                            }
+                        }
+                    }
+                }
+                if (figure.vessel) {
+                    Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                        diagram(Modifier.weight(1f).fillMaxHeight())
+                        grid(Modifier.width(pitchWidth))
+                    }
+                } else {
+                    Column(Modifier.fillMaxSize()) {
+                        diagram(Modifier.fillMaxWidth().height(diagramHeight))
+                        grid(Modifier.fillMaxWidth().weight(1f))
+                    }
+                }
+                return@BoxWithConstraints
+            }
             val chartHeight = maxHeight
             val viewportWidth = (maxWidth - FIGURE_WIDTH - FIGURE_SPACING).coerceAtLeast(1.dp)
             val columnWidth = max(viewportWidth.value / 3f, COLUMN_MIN_WIDTH.value).dp
@@ -443,32 +513,6 @@ internal fun WindFingeringTable(
                     ink = ink,
                     modifier = Modifier.width(FIGURE_WIDTH).fillMaxHeight(),
                 )
-                val dragModifier = if (transposable) {
-                    Modifier.draggable(
-                        state = dragState,
-                        orientation = Orientation.Vertical,
-                        onDragStarted = {
-                            scope.launch {
-                                settleOffset.stop()
-                                settleOffset.snapTo(0f)
-                            }
-                        },
-                        onDragStopped = {
-                            val committed = tongyinDragSteps(dragOffset, thresholdPx)
-                            val total = pendingSteps + committed
-                            pendingSteps = 0
-                            if (total != 0) onStepTongyin(total)
-                            val snapStart = dragOffset + committed * thresholdPx
-                            scope.launch {
-                                settleOffset.snapTo(snapStart)
-                                dragOffset = 0f
-                                settleOffset.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = 650f))
-                            }
-                        },
-                    )
-                } else {
-                    Modifier
-                }
                 Box(
                     modifier = Modifier
                         .width(viewportWidth)
@@ -587,16 +631,20 @@ private fun RegisterCell(
     onStepTongyin: (Int) -> Unit,
     badgeOffset: () -> Float,
     ink: FigureInk,
+    cellHeight: Dp = CELL_HEIGHT,
+    vessel: Boolean = false,
+    badgeDrag: Modifier = Modifier,
 ) {
     val marker = when {
         note.fingeringKind != FingeringKind.COMBINATION -> null
         note.holes.any { it == HoleMark.HALF } -> "半"
+        vessel -> null
         else -> "叉"
     }
     val solfege = shiftedSolfege(note.solfege, if (transposable) solfegeShift else 0, naturalScaleOnly)
     Row(
         modifier = Modifier
-            .height(CELL_HEIGHT)
+            .height(cellHeight)
             .background(if (note.active) ink.accent.copy(alpha = 0.14f) else androidx.compose.ui.graphics.Color.Transparent, CELL_SHAPE)
             .then(if (pinned) Modifier.border(1.2.dp, ink.accent, CELL_SHAPE) else Modifier)
             .clickable(onClick = onPreview)
@@ -633,6 +681,7 @@ private fun RegisterCell(
             color = ink.surface,
             border = BorderStroke(0.8.dp, ink.accent.copy(alpha = 0.35f)),
             modifier = Modifier
+                .then(badgeDrag)
                 .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
                 .graphicsLayer { if (transposable) translationY = badgeOffset() },
         ) {

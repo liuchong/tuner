@@ -288,6 +288,26 @@ final class InstrumentViewModelTests: XCTestCase {
         XCTAssertEqual(vm.scaleNotes.filter(\.active).map(\.id), mainActive)
     }
 
+    func testFixedKeyVesselsUseTwoThumbHolesAndChromaticCharts() {
+        let vm = makeVm(instrument: "ocarina")
+        XCTAssertEqual(vm.windFigure, .ocarina)
+        XCTAssertFalse(vm.supportsTongyin)
+        XCTAssertTrue(vm.supportsChromatic)
+        XCTAssertEqual(vm.backHoleCount, 2)
+        XCTAssertEqual(vm.scaleNotes.count, 13)
+        XCTAssertEqual(vm.chromaticNotes.count, 21)
+        XCTAssertEqual(vm.chromaticNotes.first?.midi, 69)
+        XCTAssertEqual(vm.chromaticNotes.last?.holes, Array(repeating: .open, count: 12))
+        vm.selectInstrument("xun")
+        XCTAssertEqual(vm.windFigure, .xun)
+        XCTAssertEqual(vm.backHoleCount, 2)
+        XCTAssertEqual(vm.scaleNotes.count, 11)
+        XCTAssertEqual(vm.chromaticNotes.count, 18)
+        XCTAssertEqual(vm.chromaticNotes.first?.midi, 62)
+        XCTAssertEqual(vm.chromaticNotes.dropFirst().first?.holes[4], .half)
+        XCTAssertTrue(vm.chromaticNotes.allSatisfy { $0.holes.count == 10 })
+    }
+
     func testShakuhachiUsesAnchoredChartSplitByOctaveWithoutTongyin() {
         let vm = makeVm(instrument: "shakuhachi")
         XCTAssertEqual(vm.windFigure, .shakuhachi)

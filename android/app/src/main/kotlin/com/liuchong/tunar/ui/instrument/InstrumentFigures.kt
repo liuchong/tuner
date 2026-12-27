@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
@@ -848,13 +849,13 @@ private fun androidx.compose.ui.unit.IntSize.toSize() = Size(width.toFloat(), he
 // region 管乐
 
 internal object WindFigureGeometry {
-    private val DIZI_HOLES = listOf(0.78f, 0.69f, 0.60f, 0.46f, 0.37f, 0.28f)
     private val SHAKUHACHI_HOLES = listOf(0.78f, 0.68f, 0.57f, 0.47f, 0.36f)
 
     fun outletFraction(kind: WindFigureKind) = when (kind) {
         WindFigureKind.XIAO -> 0.93f
         WindFigureKind.DIZI -> 0.91f
         WindFigureKind.SHAKUHACHI -> 0.92f
+        WindFigureKind.XUN, WindFigureKind.OCARINA -> 0.5f
     }
 
     /** 孔心的归一化纵坐标；`holeIndex == null` 表示筒音（出音口）。 */
@@ -862,7 +863,6 @@ internal object WindFigureGeometry {
         if (holeIndex == null || holeCount <= 0) return outletFraction(kind)
         val index = holeIndex.coerceIn(0, holeCount - 1)
         return when {
-            kind == WindFigureKind.DIZI && holeCount == DIZI_HOLES.size -> DIZI_HOLES[index]
             kind == WindFigureKind.SHAKUHACHI && holeCount == SHAKUHACHI_HOLES.size ->
                 SHAKUHACHI_HOLES[index]
             holeCount <= 1 -> 0.5f
@@ -872,8 +872,8 @@ internal object WindFigureGeometry {
 }
 
 /**
- * 竖向管身：洞箫（斜切吹口 + U 形山口）、竹笛（吹孔 + 膜孔 + 缠线）、尺八（歌口 + 竹节 + 竹根）。
- * 孔心与右侧指法行共用 [WindFigureGeometry]。实心闭孔、空心开孔、下半填充为半孔，背孔用专色。
+ * 横笛、竖管和容器笛共用指法标记。竖管孔心与指法行共用 [WindFigureGeometry]。
+ * 实心闭孔、空心开孔、下半填充为半孔，背孔用专色。
  */
 @Composable
 internal fun WindTubeFigure(
@@ -885,7 +885,12 @@ internal fun WindTubeFigure(
     modifier: Modifier = Modifier,
 ) {
     val description = holes.mapIndexed { index, mark ->
-        val name = if (index >= holes.size - backHoleCount) "背孔" else "第${index + 1}孔"
+        val name = when {
+            index < holes.size - backHoleCount -> "第${index + 1}孔"
+            backHoleCount == 1 -> "背孔"
+            index == holes.lastIndex -> "右背孔"
+            else -> "左背孔"
+        }
         name + when (mark) {
             HoleMark.CLOSED -> "闭"
             HoleMark.OPEN -> "开"
@@ -894,34 +899,345 @@ internal fun WindTubeFigure(
     }.joinToString("，", prefix = "${holes.size}孔${kind.displayName}，")
 
     Canvas(modifier = modifier.semantics { contentDescription = description }) {
-        val radius = (size.width * 0.085f).coerceIn(5.dp.toPx(), 11.dp.toPx())
-        val tubeWidth = when (kind) {
-            WindFigureKind.DIZI -> max(size.width * 0.26f, radius * 2.6f)
-            else -> max(size.width * 0.30f, radius * 2.8f)
-        }
-        val x = size.width * 0.46f
-        val edge = if (highlighted) ink.accent else ink.line
-        val edgeWidth = (if (highlighted) 2f else 1.5f).dp.toPx()
-        when (kind) {
-            WindFigureKind.XIAO -> drawXiao(x, tubeWidth, radius, edge, edgeWidth, ink)
-            WindFigureKind.DIZI -> drawDizi(x, tubeWidth, radius, edge, edgeWidth, ink)
-            WindFigureKind.SHAKUHACHI -> drawShakuhachi(x, tubeWidth, radius, edge, edgeWidth, ink)
-        }
+        val art = WindArt(this, kind)
+        art.paint()
         holes.forEachIndexed { index, mark ->
             val isBack = index >= holes.size - backHoleCount
-            val center = Offset(
-                x = if (kind == WindFigureKind.XIAO && index == 0 && !isBack) x - tubeWidth * 0.07f else x,
-                y = size.height * WindFigureGeometry.fraction(kind, index, holes.size),
-            )
-            drawFingerHole(mark, center, radius, if (isBack) ink.back else ink.ink, ink.surface)
+            val port = art.port(index, holes.size, isBack) ?: return@forEachIndexed
+            drawFingerHole(mark, port.first, port.second, if (isBack) ink.back else if (highlighted) ink.accent else ink.ink, ink.surface)
+        }
+    }
+}
+
+private data class Port(val x: Int, val y: Int, val radius: Int)
+
+/** 指法标记和器形共享设计坐标。竖管随表格高度伸缩，容器笛和横笛等比缩放。 */
+private class WindArt(private val canvas: DrawScope, private val kind: WindFigureKind) {
+    private val design = when (kind) {
+        WindFigureKind.OCARINA -> Size(320f, 230f)
+        WindFigureKind.XUN -> Size(220f, 275f)
+        WindFigureKind.DIZI -> Size(640f, 120f)
+        else -> Size(100f, 400f)
+    }
+    private val fit = min(canvas.size.width / design.width, canvas.size.height / design.height)
+    private val sx = if (kind == WindFigureKind.SHAKUHACHI) min(fit * 0.88f, canvas.size.width / 100f) else fit
+    private val sy = if (kind.wide) fit else canvas.size.height / 400f
+    private val origin = Offset((canvas.size.width - design.width * sx) / 2f, (canvas.size.height - design.height * sy) / 2f)
+    private val ports = when (kind) {
+        WindFigureKind.OCARINA -> listOf(
+            Port(54, 130, 10),
+            Port(91, 114, 12),
+            Port(127, 104, 12),
+            Port(165, 108, 13),
+            Port(125, 130, 7),
+            Port(196, 93, 12),
+            Port(231, 87, 12),
+            Port(262, 96, 12),
+            Port(285, 118, 10),
+            Port(224, 111, 7),
+            Port(130, 206, 10),
+            Port(190, 206, 10),
+        )
+        WindFigureKind.XUN -> listOf(
+            Port(82, 174, 11),
+            Port(80, 144, 11),
+            Port(68, 114, 11),
+            Port(54, 86, 10),
+            Port(138, 174, 11),
+            Port(140, 144, 11),
+            Port(152, 114, 11),
+            Port(166, 86, 10),
+            Port(80, 250, 10),
+            Port(140, 250, 10),
+        )
+        WindFigureKind.DIZI -> listOf(
+            Port(491, 41, 11),
+            Port(457, 41, 11),
+            Port(423, 41, 11),
+            Port(355, 41, 11),
+            Port(321, 41, 11),
+            Port(287, 41, 10),
+        )
+        else -> emptyList()
+    }
+
+    fun port(index: Int, count: Int, back: Boolean): Pair<Offset, Float>? {
+        if (kind.wide) {
+            val p = ports.getOrNull(index) ?: return null
+            return (origin + Offset(p.x * sx, p.y * sy)) to p.radius * sx
+        }
+        val x = when {
+            back -> 87f
+            index == 0 && kind == WindFigureKind.XIAO -> 46f
+            else -> 50f
+        }
+        return Offset(origin.x + x * sx, canvas.size.height * WindFigureGeometry.fraction(kind, index, count)) to 9f * sx
+    }
+
+    fun paint() {
+        if (fit <= 0f) return
+        canvas.withTransform({
+            translate(origin.x, origin.y)
+            scale(sx, sy, Offset.Zero)
+        }) {
+            when (kind) {
+                WindFigureKind.OCARINA -> ocarina()
+                WindFigureKind.XUN -> xun()
+                WindFigureKind.DIZI -> dizi()
+                WindFigureKind.XIAO -> xiao()
+                WindFigureKind.SHAKUHACHI -> shakuhachi()
+            }
+        }
+    }
+
+    private val BAMBOO = intArrayOf(0x743815, 0xDB852C, 0xFFDF89, 0xE6A348, 0xA54A19, 0x603117)
+    private val BONE = intArrayOf(0xB89668, 0xF5DFB1, 0xFFFFEC, 0xEBD2A7, 0xAA7954)
+    private val BRONZE = intArrayOf(0x562A15, 0xE39928, 0xFFF6AB, 0xBD742A, 0x643315)
+    private val SILVER = intArrayOf(0x584F4B, 0xEDEDEA, 0xA89889, 0xFFFFEE, 0x746564)
+    private val HORN = intArrayOf(0x130E14, 0x36242A, 0x705553, 0x2D1822, 0x0D0B13)
+    private val PURPLE = intArrayOf(0x1A111F, 0x54313E, 0x895348, 0x4B2937, 0x271A2A, 0x140F17)
+    private val ROOT = intArrayOf(0x5A2B12, 0xCA8540, 0xFDE1A0, 0xE0AD66, 0xA16530, 0x633520)
+
+    private fun rgb(hex: Int) = Color(hex or 0xFF000000.toInt())
+    private fun contour(x: Int, y: Int, vararg c: Int) = Path().apply {
+        moveTo(x.toFloat(), y.toFloat())
+        for (i in c.indices step 6) {
+            cubicTo(c[i].toFloat(), c[i+1].toFloat(), c[i+2].toFloat(), c[i+3].toFloat(), c[i+4].toFloat(), c[i+5].toFloat())
+        }
+    }
+    private fun stroke(path: Path, color: Int, width: Int) =
+        canvas.drawPath(path, rgb(color), style = Stroke(width.toFloat(), cap = StrokeCap.Round))
+    private fun fill(path: Path, color: Int) = canvas.drawPath(path, rgb(color))
+    private fun oval(x: Int, y: Int, rx: Int, ry: Int, color: Int) =
+        canvas.drawOval(rgb(color), Offset((x-rx).toFloat(), (y-ry).toFloat()), Size(rx*2f, ry*2f))
+    private fun line(x: Int, y: Int, u: Int, v: Int, color: Int, w: Int) =
+        canvas.drawLine(rgb(color), Offset(x.toFloat(), y.toFloat()), Offset(u.toFloat(), v.toFloat()), w.toFloat())
+
+    private fun band(x: Int, y: Int, w: Int, h: Int, stops: IntArray) {
+        val start = Offset(x.toFloat(), y.toFloat())
+        val end = start + if (kind == WindFigureKind.DIZI) Offset(0f,h.toFloat()) else Offset(w.toFloat(),0f)
+        val light = Brush.linearGradient(stops.map(::rgb), start, end)
+        val extent = Size(w.toFloat(), h.toFloat())
+        val corners = CornerRadius(min(3f, min(w, h) / 2f))
+        if (w > 300 || h > 300) {
+            canvas.drawRoundRect(recess.copy(alpha = 0.2f), start + Offset(2f, 4f), extent, corners)
+        }
+        canvas.drawRoundRect(light, start, extent, corners)
+        if (w > 300 || h > 300) {
+            val horizontal = w > h
+            for (i in 1..23) {
+                val u = i * min(w, h) / 24f
+                val a = (i * 59 % 190).toFloat()
+                val b = a + 120f + (i * 79 % 60)
+                fun point(t: Float, v: Float) = start + if (horizontal) Offset(t, v) else Offset(v, t)
+                val color = if (i % 3 == 0) pearl.copy(alpha = 0.18f) else recess.copy(alpha = 0.17f)
+                canvas.drawLine(color, point(a, u), point(b, u + 0.7f), 0.7f)
+            }
+        }
+    }
+
+    private fun shell(path: Path, x: Int, y: Int, radius: Int, vararg colors: Int) {
+        val light = Brush.radialGradient(colors.map(::rgb), Offset(x.toFloat(), y.toFloat()), radius.toFloat())
+        canvas.translate(2f, 4f) { drawPath(path, recess.copy(alpha = 0.18f)) }
+        canvas.drawPath(path, light)
+        canvas.clipPath(path) {
+            drawPath(path, pearl.copy(alpha = 0.32f), style = Stroke(5f))
+            if (kind == WindFigureKind.XUN) {
+                for (i in 1..520) {
+                    val dot = Offset((i * 53 % 191).toFloat(), (i * i % 223).toFloat())
+                    drawCircle(if (i % 3 == 0) pearl.copy(alpha = 0.18f) else recess.copy(alpha = 0.13f), 0.8f, dot)
+                }
+            }
+        }
+    }
+
+    private fun cane(path: Path) {
+        canvas.drawPath(path, Brush.horizontalGradient(ROOT.map(::rgb), 26f, 74f))
+        canvas.clipPath(path) {
+            for (i in 1..100) {
+                val dot = Offset(27f + (i * 11 % 45), (i * i % 397).toFloat())
+                drawOval(recess.copy(alpha = 0.2f), dot, Size(1.7f, 4f))
+            }
+        }
+    }
+
+    private fun ocarina() {
+        // 偏心风道向上收口，腹腔从长尾渐宽，右侧鼓起。
+        val body = contour(11, 135,
+            30, 107, 70, 77, 134, 65,
+            147, 61, 157, 17, 166, 9,
+            174, 6, 201, 11, 202, 17,
+            203, 35, 191, 49, 206, 52,
+            277, 43, 324, 74, 307, 122,
+            290, 174, 208, 185, 144, 166,
+            94, 151, 58, 159, 15, 151,
+            7, 149, 6, 142, 11, 135)
+        shell(body, 125, 65, 183, 0xCBF4E2, 0x54B6A8, 0x157A80, 0x103547)
+        stroke(contour(153, 66, 165, 47, 166, 24, 173, 16), 0xDAFFF1, 5)
+        stroke(contour(167, 12, 176, 11, 195, 15, 199, 18), 0x173C40, 5)
+        stroke(contour(198, 67, 238, 56, 285, 67, 293, 92), 0xACEEE0, 4)
+        stroke(contour(93, 88, 112, 77, 134, 76, 149, 74), 0xF2FFF3, 3)
+        oval(69, 99, 10, 4, 0xDEF6E1)
+        // 釉下金枝和叶纹沿腹线延伸。
+        stroke(contour(75, 143, 169, 137, 204, 202, 293, 128), 0xE7C88A, 2)
+        stroke(contour(217, 159, 221, 142, 235, 135, 249, 130), 0xE7C88A, 2)
+        fill(contour(231, 141, 222, 139, 225, 126, 230, 122, 233, 127, 235, 132, 231, 141), 0xF1D497)
+        fill(contour(229, 145, 239, 137, 253, 138, 263, 140, 253, 145, 238, 150, 229, 145), 0xF1D497)
+        oval(25, 139, 5, 4, 0x082E38)
+        thumbRest(160, 206, 0x145E61, 0x59B3A1)
+    }
+
+    private fun xun() {
+        // 正面向上展示吹口，指序从足部向上。
+        val body = contour(92, 12,
+            100, 6, 120, 6, 128, 12,
+            160, 36, 198, 90, 191, 156,
+            188, 188, 172, 217, 150, 222,
+            129, 227, 91, 227, 70, 222,
+            48, 217, 32, 188, 29, 156,
+            22, 90, 60, 36, 92, 12)
+        shell(body, 77, 75, 152, 0xFFD196, 0xCF7542, 0x923D26, 0x401F1C)
+        oval(110, 15, 19, 8, 0xEEAC6D)
+        oval(110, 15, 14, 6, 0x371B1A)
+        oval(109, 13, 11, 3, 0x170E11)
+        stroke(contour(60, 53, 84, 63, 136, 63, 160, 53), 0x713423, 3)
+        stroke(contour(57, 57, 89, 69, 131, 69, 163, 57), 0xF5BB7A, 2)
+        stroke(contour(39, 186, 78, 204, 142, 204, 181, 186), 0x60261E, 4)
+        stroke(contour(46, 197, 84, 213, 136, 213, 174, 197), 0xEFA967, 2)
+        stroke(contour(52, 205, 78, 217, 142, 217, 168, 205), 0x53221C, 4)
+        // 刻划菱纹。
+        diamond(110, 94, 10, 17)
+        diamond(110, 131, 15, 20)
+        diamond(110, 169, 9, 13)
+        oval(110, 131, 5, 7, 0x71341D)
+        thumbRest(110, 250, 0x75331F, 0xD6804A)
+    }
+
+    private fun thumbRest(x: Int, y: Int, edge: Int, glaze: Int) {
+        oval(x, y, 58, 20, edge)
+        oval(x, y - 2, 56, 17, glaze)
+        stroke(contour(x - 35, y - 12, x - 19, y - 17, x + 19, y - 17, x + 35, y - 12), 0xFFE4B0, 2)
+        diamond(x, y, 5, 8)
+    }
+
+    private fun diamond(x: Int, y: Int, w: Int, h: Int) {
+        line(x, y - h, x - w, y, 0x6B301F, 3)
+        line(x, y - h, x + w, y, 0x6B301F, 3)
+        line(x, y + h, x - w, y, 0xFFCE83, 2)
+        line(x, y + h, x + w, y, 0xFFCE83, 2)
+    }
+
+    private fun dizi() {
+        band(8, 25, 624, 33, BAMBOO)
+        line(18, 33, 624, 33, 0xFEE3A0, 2)
+        line(18, 48, 624, 49, 0xB36D29, 1)
+        band(5, 24, 51, 35, HORN)
+        band(9, 24, 11, 35, BONE)
+        band(50, 24, 9, 35, BONE)
+        band(582, 24, 50, 35, HORN)
+        band(583, 24, 8, 35, BONE)
+        band(621, 24, 10, 35, BONE)
+        for (x in listOf(69, 92, 145, 176, 226, 269, 300, 334, 373, 396, 437, 471, 507, 567)) {
+            band(x, 24, 7, 35, HORN)
+            line(x + 2, 25, x + 2, 57, 0xBA5140, 1)
+        }
+        band(247, 23, 20, 37, BRONZE)
+        band(252, 23, 10, 37, SILVER)
+        line(257, 23, 257, 59, 0x48342D, 2)
+        oval(122, 41, 12, 10, 0xFFD588)
+        oval(122, 40, 11, 9, 0x241517)
+        oval(205, 41, 12, 10, 0x8F5026)
+        oval(205, 40, 11, 9, 0xFFF1C7)
+        line(199, 38, 211, 38, 0xDCC597, 1)
+        line(199, 42, 211, 42, 0xDCC597, 1)
+        oval(541, 41, 6, 6, 0x291B1D)
+        oval(558, 41, 5, 5, 0x291B1D)
+        stroke(contour(600, 25, 596, 98, 561, 72, 544, 97), 0x94202A, 4)
+        oval(541, 98, 10, 9, 0x145747)
+        oval(538, 95, 4, 3, 0x72C7AA)
+        fill(contour(532, 99, 515, 99, 492, 96, 466, 110, 487, 116, 520, 119, 532, 105), 0xA01E2C)
+        stroke(contour(526, 103, 510, 105, 497, 104, 477, 109), 0xF4623A, 2)
+        band(525, 95, 5, 15, BRONZE)
+    }
+
+    private fun xiao() {
+        band(36, 11, 28, 376, PURPLE)
+        line(44, 19, 43, 380, 0xA67661, 1)
+        line(56, 19, 57, 379, 0x42212A, 1)
+        for (y in listOf(58, 132, 227, 325, 369)) {
+            band(34, y, 32, 6, PURPLE)
+            line(35, y + 1, 65, y + 1, 0xCEA17A, 1)
+        }
+        oval(50, 12, 15, 6, 0xDEA767)
+        oval(50, 12, 12, 4, 0x130E14)
+        stroke(contour(43, 14, 45, 34, 55, 34, 57, 14), 0xF3C77F, 3)
+        fill(contour(44, 12, 45, 31, 55, 31, 56, 12), 0x150F13)
+        band(35, 37, 30, 8, HORN)
+        band(35, 40, 30, 2, BRONZE)
+        oval(44, 341, 3, 4, 0x10090B)
+        oval(56, 341, 3, 4, 0x10090B)
+        oval(50, 352, 3, 4, 0x10090B)
+        band(35, 377, 30, 9, BONE)
+        oval(50, 387, 15, 4, 0x372421)
+        oval(50, 387, 11, 2, 0x170E12)
+        stroke(contour(38, 326, 2, 305, 10, 339, 12, 344), 0x842031, 3)
+        oval(12, 345, 7, 7, 0x247160)
+        oval(10, 343, 3, 2, 0x9AD3AD)
+        fill(contour(11, 351, 4, 363, 10, 374, 3, 390, 11, 393, 18, 391, 23, 390, 15, 378, 22, 360, 14, 351), 0x9F1F31)
+        line(13, 354, 12, 388, 0xEF5D38, 2)
+        band(7, 354, 12, 4, BRONZE)
+    }
+
+    private fun shakuhachi() {
+        val body = contour(28, 15,
+            31, 103, 37, 244, 28, 327,
+            27, 348, 19, 370, 12, 381,
+            37, 393, 69, 396, 88, 381,
+            72, 345, 67, 333, 68, 277,
+            69, 218, 68, 106, 73, 15)
+        cane(body)
+        oval(50, 14, 23, 8, 0xE8BB74)
+        oval(50, 14, 18, 6, 0x301718)
+        fill(contour(29, 15, 39, 33, 61, 33, 72, 15, 69, 29, 60, 35, 50, 40, 38, 35, 34, 26, 29, 15), 0x231A1C)
+        stroke(contour(31, 14, 40, 27, 60, 27, 70, 14), 0xFFF1BB, 2)
+        node(64, 22)
+        node(120, 21)
+        band(29, 158, 42, 18, HORN)
+        band(29, 159, 42, 3, BRONZE)
+        band(29, 172, 42, 3, BRONZE)
+        band(29, 166, 42, 2, SILVER)
+        node(249, 20)
+        node(290, 22)
+        root(329, 24)
+        root(346, 27)
+        root(362, 32)
+        root(377, 38)
+        oval(50, 386, 36, 7, 0x794324)
+        oval(50, 386, 24, 4, 0x28181A)
+    }
+
+    private fun node(y: Int, w: Int) {
+        band(50 - w, y, w * 2, 7, ROOT)
+        stroke(contour(50 - w, y, 43, y + 4, 55, y + 5, 50 + w, y), 0x865028, 2)
+        stroke(contour(50 - w, y + 1, 43, y + 6, 55, y + 7, 50 + w, y + 1), 0xFCD581, 1)
+    }
+
+    private fun root(y: Int, w: Int) {
+        node(y, w)
+        for (i in -2..2) {
+            val x = 50 + i * (w - 3) / 2
+            oval(x, y - 3, 4, 5, 0x764428)
+            oval(x, y - 3, 3, 3, 0xC08341)
+            oval(x, y - 4, 2, 2, 0x502B1B)
         }
     }
 }
 
 private fun DrawScope.drawFingerHole(mark: HoleMark, center: Offset, radius: Float, color: Color, surface: Color) {
-    val ring = 2.dp.toPx()
-    drawCircle(recess.copy(alpha = 0.65f), radius + 1.7f * density, center + Offset(0f, density))
-    drawCircle(pearl, radius + 1.1f * density, center)
+    if (radius <= 0f) return
+    val ring = radius * 0.22f
+    drawCircle(recess.copy(alpha = 0.65f), radius * 1.21f, center + Offset(0f, density))
+    drawCircle(pearl, radius * 1.12f, center)
     when (mark) {
         HoleMark.CLOSED -> drawCircle(color, radius, center)
         HoleMark.OPEN -> {
@@ -934,139 +1250,6 @@ private fun DrawScope.drawFingerHole(mark: HoleMark, center: Offset, radius: Flo
             drawCircle(color, radius - ring / 2f, center, style = Stroke(ring))
         }
     }
-}
-
-private fun DrawScope.tubeRing(x: Float, y: Float, width: Float, height: Float, finish: Finish) {
-    val half = width * 0.55f
-    val ring = Path().apply {
-        moveTo(x - half, y - height / 2)
-        quadraticTo(x, y, x + half, y - height / 2)
-        lineTo(x + half, y + height / 2)
-        quadraticTo(x, y + height, x - half, y + height / 2)
-        close()
-    }
-    material(ring, finish)
-    drawPath(ring, recess.copy(alpha = 0.68f), style = Stroke(0.55f * density))
-}
-
-private fun DrawScope.drawXiao(x: Float, w: Float, radius: Float, edge: Color, edgeWidth: Float, ink: FigureInk) {
-    val top = size.height * 0.08f
-    val bottom = size.height * 0.90f
-    val tube = Path().apply {
-        addRoundRect(RoundRect(Rect(x - w / 2f, top, x + w / 2f, bottom), CornerRadius(w * 0.28f)))
-    }
-    material(tube, Finish.PURPLE_BAMBOO, 12)
-    drawRoundRect(edge, Offset(x - w / 2f, top), Size(w, bottom - top), CornerRadius(w * 0.28f), style = Stroke(edgeWidth))
-    val mouth = Rect(x - w / 2, top - radius * 0.48f, x + w / 2, top + radius * 0.52f)
-    drawOval(recess, mouth.topLeft, mouth.size)
-    drawOval(pearl, mouth.topLeft, mouth.size, style = Stroke(1.4f * density))
-    for (y in listOf(top + radius * 1.45f, bottom - radius * 1.55f)) {
-        tubeRing(x, y, w, radius * 0.64f, Finish.STEEL)
-    }
-    val notch = Path().apply {
-        moveTo(x - radius * 0.75f, top - radius * 0.15f)
-        quadraticTo(x, top + radius * 1.1f, x + radius * 0.75f, top - radius * 0.15f)
-    }
-    drawPath(notch, recess)
-    drawPath(notch, pearl, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
-    drawOval(recess, Offset(x - w / 2, bottom - radius * 0.35f), Size(w, radius * 1.1f))
-    drawOval(
-        edge,
-        Offset(x - w / 2f, bottom + radius * 0.2f - radius * 0.55f),
-        Size(w, radius * 1.1f),
-        style = Stroke(2.dp.toPx()),
-    )
-}
-
-private fun DrawScope.drawDizi(x: Float, w: Float, radius: Float, edge: Color, edgeWidth: Float, ink: FigureInk) {
-    val h = size.height
-    val top = h * 0.025f
-    val bottom = h * 0.955f
-    val tube = Path().apply {
-        addRoundRect(RoundRect(Rect(x - w / 2f, top, x + w / 2f, bottom), CornerRadius(w * 0.4f)))
-    }
-    material(tube, Finish.GOLD_BAMBOO, 12)
-    drawRoundRect(edge, Offset(x - w / 2f, top), Size(w, bottom - top), CornerRadius(w * 0.4f), style = Stroke(edgeWidth))
-
-    tubeRing(x, top, w, min(h * 0.024f, radius * 0.7f), Finish.STEEL)
-    tubeRing(x, bottom, w, min(h * 0.024f, radius * 0.7f), Finish.STEEL)
-    // 缠线：两端护箍与 3+3 指孔之间的一道，提示左右手分组。
-    for (band in listOf(0.045f, 0.115f, 0.53f, 0.86f, 0.935f)) {
-        drawLine(recess, Offset(x - w / 2, h * band), Offset(x + w / 2, h * band), 4.8f * density)
-        for (offset in listOf(-1.6f, 1.6f)) {
-            val y = h * band + offset.dp.toPx()
-            drawLine(pearl, Offset(x - w / 2f, y), Offset(x + w / 2f, y), 0.65f * density)
-        }
-    }
-
-    val embouchureTopLeft = Offset(x - radius * 0.95f, h * 0.075f - radius * 0.7f)
-    val embouchureSize = Size(radius * 1.9f, radius * 1.4f)
-    drawOval(recess, embouchureTopLeft, embouchureSize)
-    drawOval(pearl, embouchureTopLeft, embouchureSize, style = Stroke(2.dp.toPx()))
-
-    val membraneR = radius * 0.8f
-    val membraneCenter = Offset(x, h * 0.165f)
-    drawCircle(ink.back.copy(alpha = 0.28f), membraneR, membraneCenter)
-    drawCircle(ink.back, membraneR, membraneCenter, style = Stroke(1.2.dp.toPx()))
-    val crinkle = Path().apply {
-        moveTo(x - membraneR * 0.55f, membraneCenter.y)
-        quadraticTo(x, membraneCenter.y - membraneR * 0.6f, x + membraneR * 0.55f, membraneCenter.y)
-    }
-    drawPath(crinkle, ink.back, style = Stroke(0.8.dp.toPx()))
-
-    val ventR = radius * 0.5f
-    for (dx in listOf(-w * 0.22f, w * 0.22f)) {
-        drawCircle(ink.line, ventR, Offset(x + dx, h * 0.885f), style = Stroke(1.2.dp.toPx()))
-    }
-}
-
-private fun DrawScope.drawShakuhachi(x: Float, topW: Float, radius: Float, edge: Color, edgeWidth: Float, ink: FigureInk) {
-    val h = size.height
-    val bottomW = topW * 1.22f
-    val top = h * 0.03f
-    val rootStart = h * 0.86f
-    val bottom = h * 0.955f
-    val body = Path().apply {
-        moveTo(x - topW / 2f, top)
-        lineTo(x + topW / 2f, top)
-        lineTo(x + bottomW / 2f, rootStart)
-        quadraticTo(x + bottomW / 2f + topW * 0.22f, (rootStart + bottom) / 2f, x + bottomW / 2f - 1f, bottom)
-        quadraticTo(x, bottom + radius * 0.5f, x - bottomW / 2f + 1f, bottom)
-        quadraticTo(x - bottomW / 2f - topW * 0.22f, (rootStart + bottom) / 2f, x - bottomW / 2f, rootStart)
-        close()
-    }
-    material(body, Finish.ROOT_BAMBOO, 14)
-    drawPath(body, edge, style = Stroke(edgeWidth, join = StrokeJoin.Round))
-
-    val utaguchi = Path().apply {
-        moveTo(x - topW * 0.26f, top)
-        lineTo(x - topW * 0.12f, top + radius * 1.1f)
-        lineTo(x + topW * 0.12f, top + radius * 1.1f)
-        lineTo(x + topW * 0.26f, top)
-    }
-    drawPath(utaguchi, recess)
-    drawPath(utaguchi, pearl, style = Stroke(1.8.dp.toPx(), join = StrokeJoin.Round))
-
-    for (node in listOf(0.13f, 0.255f, 0.415f, 0.625f, 0.84f, 0.89f, 0.925f)) {
-        val y = h * node
-        val halfWidth = (topW + (bottomW - topW) * (y - top) / (rootStart - top)) / 2f
-        tubeRing(x, y, halfWidth * if (node > 0.86f) 2.38f else 2f, min(h * 0.022f, radius * 0.55f), Finish.ROOT_BAMBOO)
-        for (offset in listOf(-1.4f, 1.4f)) {
-            val oy = y + offset.dp.toPx()
-            val line = Path().apply {
-                moveTo(x - halfWidth, oy)
-                quadraticTo(x, oy + radius * 0.35f, x + halfWidth, oy)
-            }
-            drawPath(line, if (offset < 0) pearl else recess.copy(alpha = 0.62f), style = Stroke(1.dp.toPx()))
-        }
-    }
-    drawOval(recess, Offset(x - bottomW * 0.34f, bottom - radius * 0.45f), Size(bottomW * 0.68f, radius * 0.9f))
-    drawOval(
-        edge,
-        Offset(x - bottomW * 0.34f, bottom - radius * 0.45f),
-        Size(bottomW * 0.68f, radius * 0.9f),
-        style = Stroke(1.6.dp.toPx()),
-    )
 }
 
 // endregion
@@ -1135,6 +1318,22 @@ private fun DesignPath.glyphShape(id: String) {
                 lineTo(18.5f, y)
             }
         }
+        "ocarina" -> {
+            moveTo(2f, 15f)
+            lineTo(10f, 9f)
+            lineTo(13f, 4f)
+            lineTo(16f, 5f)
+            lineTo(16f, 8f)
+            cubicTo(26f, 7f, 24f, 21f, 13f, 19f)
+            lineTo(2f, 16f)
+            close()
+        }
+        "xun" -> {
+            moveTo(10f, 3f)
+            cubicTo(3f, 8f, 1f, 22f, 12f, 22f)
+            cubicTo(23f, 22f, 21f, 8f, 14f, 3f)
+            close()
+        }
         "zhudi" -> {
             moveTo(3f, 19f); lineTo(19f, 3f)
             moveTo(5f, 21f); lineTo(21f, 5f)
@@ -1165,6 +1364,8 @@ private fun glyphDots(id: String): List<Triple<Float, Float, Float>> = when (id)
     "zhudi" -> listOf(Triple(16.6f, 7.4f, 0.9f)) +
         (0 until 3).map { Triple(12.6f - it * 1.9f, 11.4f + it * 1.9f, 0.75f) }
     "dongxiao" -> (0 until 4).map { Triple(12f, 8.5f + it * 3.2f, 0.8f) }
+    "ocarina" -> listOf(Triple(9f, 14f, 1f), Triple(13f, 12f, 1f), Triple(17f, 14f, 1f))
+    "xun" -> listOf(9f, 15f).flatMap { x -> listOf(Triple(x, 11f, 1f), Triple(x, 15f, 1f)) }
     "guqin", "shakuhachi" -> emptyList()
     else -> listOf(Triple(12f, 11.5f, 0.75f), Triple(12f, 17f, 0.75f))
 }

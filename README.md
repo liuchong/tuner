@@ -44,7 +44,7 @@
 **Instrument tuning**
 
 - Guitar, ukulele, and guqin tunings.
-- Zhudi, dongxiao, and shakuhachi fingering charts.
+- Fingering charts for zhudi, dongxiao, shakuhachi, 12-hole alto C ocarina and 10-hole alto D xun.
 - Automatic target matching or manually locked strings/notes.
 
 **Metronome**

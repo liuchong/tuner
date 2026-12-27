@@ -42,12 +42,17 @@ enum WindFingeringScope {
 enum WindFigureKind {
     case xiao
     case dizi
-    case shakuhachi
+    case shakuhachi, ocarina, xun
+
+    var vessel: Bool { self == .ocarina || self == .xun }
+    var wide: Bool { vessel || self == .dizi }
 
     init(instrumentId: String) {
         switch instrumentId {
         case "zhudi": self = .dizi
         case "shakuhachi": self = .shakuhachi
+        case "ocarina": self = .ocarina
+        case "xun": self = .xun
         default: self = .xiao
         }
     }

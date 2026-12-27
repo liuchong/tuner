@@ -85,6 +85,8 @@ extension WindFigureKind {
         case .xiao: "洞箫"
         case .dizi: "竹笛"
         case .shakuhachi: "尺八"
+        case .ocarina: "陶笛"
+        case .xun: "埙"
         }
     }
 }
@@ -111,32 +113,78 @@ struct WindFingeringTable: View {
             titleRow
             GeometryReader { geometry in
                 let size = geometry.size
-                ZStack(alignment: .topLeading) {
-                    alignmentGuides(size: size)
-                    HStack(alignment: .top, spacing: metrics.figureSpacing) {
-                        if let diagramNote {
-                            WindTubeFigure(
-                                kind: figure,
-                                holes: diagramNote.holes,
-                                backHoleCount: vm.backHoleCount,
-                                highlighted: diagramNote.active,
-                                ink: ink
-                            )
-                            .frame(width: metrics.figureWidth)
-                            .frame(maxHeight: .infinity)
-                            .animation(.easeInOut(duration: 0.16), value: diagramNote.id)
-                        }
-                        registerGrid(
-                            width: max(size.width - metrics.figureWidth - metrics.figureSpacing, 1),
-                            height: size.height
-                        )
+                if figure.vessel {
+                    HStack(spacing: 0) {
+                        diagram
+                        pitchGrid(height: size.height).frame(width: min(240, max(128, size.width * 0.45)))
                     }
+                } else if figure == .dizi {
+                    VStack(spacing: 0) {
+                        let diagramHeight = min(size.height * 0.25, size.width * 0.21)
+                        diagram.frame(height: diagramHeight)
+                        pitchGrid(height: size.height - diagramHeight)
+                    }
+                } else {
+                    anchoredTable(size)
                 }
-                .frame(width: size.width, height: size.height)
             }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(figure.displayName)\(scope == .scale ? "主" : "十二音")指法表")
+    }
+
+    @ViewBuilder
+    private var diagram: some View {
+        if let diagramNote {
+            WindTubeFigure(kind: figure, holes: diagramNote.holes, backHoleCount: vm.backHoleCount,
+                           highlighted: diagramNote.active, ink: ink)
+        }
+    }
+
+    private func pitchGrid(height: CGFloat) -> some View {
+        let rowHeight = min(44, max(metrics.cellHeight, (height - 18) / (scope == .scale ? 7 : 12) - 1))
+        let registers: [WindRegister] = figure.vessel ? [.low, .middle] : [.low, .middle, .high]
+        let grid = HStack(alignment: .top, spacing: 0) {
+            ForEach(registers, id: \.self) { register in
+                VStack(spacing: 1) {
+                    Text(figure.registerTitle(register))
+                        .font(.system(size: metrics.registerFont, weight: .medium))
+                        .foregroundStyle(ink.inkFaint)
+                    ForEach(notes.filter { $0.register == register }.sorted { $0.midi < $1.midi }) { note in
+                        registerCell(note, height: rowHeight)
+                    }
+                }.frame(maxWidth: .infinity)
+            }
+        }
+        return ViewThatFits(in: .vertical) {
+            grid.fixedSize(horizontal: false, vertical: true)
+            ScrollView(.vertical) { grid }
+        }
+    }
+
+    private func anchoredTable(_ size: CGSize) -> some View {
+        ZStack(alignment: .topLeading) {
+            alignmentGuides(size: size)
+            HStack(alignment: .top, spacing: metrics.figureSpacing) {
+                if let diagramNote {
+                    WindTubeFigure(
+                        kind: figure,
+                        holes: diagramNote.holes,
+                        backHoleCount: vm.backHoleCount,
+                        highlighted: diagramNote.active,
+                        ink: ink
+                    )
+                    .frame(width: metrics.figureWidth)
+                    .frame(maxHeight: .infinity)
+                    .animation(.easeInOut(duration: 0.16), value: diagramNote.id)
+                }
+                registerGrid(
+                    width: max(size.width - metrics.figureWidth - metrics.figureSpacing, 1),
+                    height: size.height
+                )
+            }
+        }
+        .frame(width: size.width, height: size.height)
     }
 
     @ViewBuilder
@@ -176,7 +224,7 @@ struct WindFingeringTable: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("打开\(figure.displayName)十二音完整指法")
-            .accessibilityHint("显示十二孔位的低中高三个音区，资料缺失处留空")
+            .accessibilityHint(figure.vessel ? "显示含变化音的完整指法" : "显示十二孔位的低中高三个音区，资料缺失处留空")
         } else {
             content
         }
@@ -186,21 +234,25 @@ struct WindFingeringTable: View {
         let columnWidth = max(metrics.columnMinWidth, (width - metrics.columnSpacing * 2) / 3)
         let overflow = columnWidth * 3 + metrics.columnSpacing * 2 > width + 0.5
         // 实时命中的音区列尽量滚到视口中心；越界时系统夹到合法位移，只表达趋势。
-        return ScrollViewReader { proxy in
-            ScrollView(.horizontal, showsIndicators: overflow) {
-                HStack(spacing: metrics.columnSpacing) {
-                    ForEach(windRegisters, id: \.self) { register in
-                        registerColumn(register, width: columnWidth, height: height)
-                            .id(register)
-                    }
+        let columns = HStack(spacing: metrics.columnSpacing) {
+            ForEach(windRegisters, id: \.self) { register in
+                registerColumn(register, width: columnWidth, height: height)
+                    .id(register)
+            }
+        }
+        .frame(minWidth: width, minHeight: height, alignment: .leading)
+        return Group {
+            if overflow {
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal) { columns }
+                        .onChange(of: activeRegister) { _, register in
+                            centerRegister(register, proxy: proxy)
+                        }
+                        .onAppear { centerRegister(activeRegister, proxy: proxy) }
                 }
-                .frame(minWidth: width, minHeight: height, alignment: .leading)
+            } else {
+                columns
             }
-            .scrollBounceBehavior(.basedOnSize)
-            .onChange(of: activeRegister) { _, register in
-                centerRegister(register, proxy: proxy)
-            }
-            .onAppear { centerRegister(activeRegister, proxy: proxy) }
         }
     }
 
@@ -257,7 +309,7 @@ struct WindFingeringTable: View {
     }
 
     @ViewBuilder
-    private func registerCell(_ note: ChartNoteUi) -> some View {
+    private func registerCell(_ note: ChartNoteUi, height: CGFloat? = nil) -> some View {
         let cell = HStack(spacing: 2) {
             Text(note.noteName.replacingOccurrences(of: "#", with: "♯"))
                 .font(.system(size: metrics.noteFont, weight: note.active ? .bold : .semibold))
@@ -274,7 +326,7 @@ struct WindFingeringTable: View {
             solfegeBadge(note)
         }
         .padding(.horizontal, 2)
-        .frame(height: metrics.cellHeight)
+        .frame(height: height ?? metrics.cellHeight)
         .background(
             note.active ? ink.accent.opacity(0.14) : .clear,
             in: RoundedRectangle(cornerRadius: metrics.cellCorner)
@@ -288,7 +340,7 @@ struct WindFingeringTable: View {
         .accessibilityElement(children: .contain)
         .accessibilityValue(accessibilityState(note))
 
-        if vm.supportsTongyin {
+        if vm.supportsTongyin && !figure.wide {
             cell.simultaneousGesture(solfegeDragGesture)
         } else {
             cell
@@ -314,6 +366,7 @@ struct WindFingeringTable: View {
 
         if vm.supportsTongyin {
             badge
+                .gesture(solfegeDragGesture, including: figure.wide ? .all : .none)
                 .offset(y: solfegeDragOffset)
                 .accessibilityElement()
                 .accessibilityLabel(
@@ -352,7 +405,7 @@ struct WindFingeringTable: View {
 
     private func techniqueMark(_ note: ChartNoteUi) -> String? {
         guard note.fingeringKind == .combination else { return nil }
-        return note.holes.contains(.half) ? "半" : "叉"
+        return note.holes.contains(.half) ? "半" : (figure.vessel ? nil : "叉")
     }
 
     private var currentTongyinSolfege: String {
@@ -364,6 +417,10 @@ struct WindFingeringTable: View {
     }
 
     private var displayedTitle: String {
+        if figure.vessel, let note = diagramNote {
+            let name = note.noteName.replacingOccurrences(of: "#", with: "♯")
+            return String(format: "%@  ·  %.1f Hz", name, note.freqHz)
+        }
         guard pendingSolfegeSteps != 0 else { return title }
         if let preview = vm.previewKeyDisplay(scope: scope, steps: pendingSolfegeSteps) {
             if scope == .chromatic, title.contains("十二孔位三音区") {

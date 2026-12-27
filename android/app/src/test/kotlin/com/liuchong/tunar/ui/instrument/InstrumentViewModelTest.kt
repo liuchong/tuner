@@ -41,9 +41,13 @@ import kotlin.math.pow
 private class FakeCoreApi : TunarCoreApi {
     override fun instruments() = listOf(
         Instrument("guitar", "吉他", InstrumentKind.STRING),
+        Instrument("ukulele", "尤克里里", InstrumentKind.STRING),
+        Instrument("guqin", "古琴", InstrumentKind.STRING),
         Instrument("zhudi", "竹笛", InstrumentKind.WIND),
         Instrument("dongxiao", "洞箫", InstrumentKind.WIND),
         Instrument("shakuhachi", "尺八", InstrumentKind.WIND),
+        Instrument("ocarina", "陶笛", InstrumentKind.WIND),
+        Instrument("xun", "埙", InstrumentKind.WIND),
     )
 
     override fun tunings(instrumentId: String) = if (instrumentId == "guitar") {
@@ -72,6 +76,8 @@ private class FakeCoreApi : TunarCoreApi {
             variant("d_xiao_x6", "d_xiao", "D调洞箫", 6),
         )
         "zhudi" -> listOf(variant("d_qudi", "d_qudi", "D调曲笛", 6, backHoles = 0))
+        "ocarina" -> listOf(variant("ocarina_ac", "ocarina_ac", "中音 C 调陶笛", 12, 2, false))
+        "xun" -> listOf(variant("xun_ad", "xun_ad", "中音 D 调埙", 10, 2, false))
         "shakuhachi" -> listOf(
             variant("shaku_18", "shaku_18", "一尺八寸", 5, transposable = false),
         )
@@ -83,11 +89,11 @@ private class FakeCoreApi : TunarCoreApi {
         tongyinDegree: UByte,
         scope: FingeringScope,
     ): WindChart? {
-        val variant = listOf("dongxiao", "zhudi", "shakuhachi")
+        val variant = listOf("dongxiao", "zhudi", "shakuhachi", "ocarina", "xun")
             .flatMap { windVariants(it) }
             .firstOrNull { it.id == variantId } ?: return null
         val degree = tongyinDegree.toInt() % 12
-        val baseOffsets = if (!variant.supportsTongyin) {
+        val baseOffsets = if (!variant.supportsChromatic) {
             // 尺八按五声取音：乙音、甲音各五声，大甲只到甲音之上一音。
             listOf(0, 3, 5, 7, 10)
         } else if (scope == FingeringScope.SCALE) {
@@ -117,7 +123,12 @@ private class FakeCoreApi : TunarCoreApi {
                 registers.mapNotNull { (register, registerOffset) ->
                     val semitones = baseSemitones + registerOffset
                     // 指法图只覆盖到相对筒音 31 半音，越界的高音格没有来源。
-                    if (semitones > 31) return@mapNotNull null
+                    val limit = when (variantId) {
+                        "ocarina_ac" -> 20
+                        "xun_ad" -> 17
+                        else -> 31
+                    }
+                    if (semitones > limit) return@mapNotNull null
                     if (!variant.supportsTongyin && register == WindRegister.HIGH && baseSemitones > 0) {
                         return@mapNotNull null
                     }
@@ -190,7 +201,7 @@ private class FakeCoreApi : TunarCoreApi {
         fundamentalMidi = if (keyId == "g_xiao") 55 else 50,
         fundamentalNoteName = if (keyId == "g_xiao") "G3" else "D3",
         supportsTongyin = transposable,
-        supportsChromatic = transposable,
+        supportsChromatic = transposable || backHoles == 2,
         tongyinOptions = if (transposable) {
             (0..11).map { TongyinOption(it.toUByte(), it.toString(), it in listOf(0, 2, 7)) }
         } else {
@@ -260,7 +271,7 @@ class InstrumentViewModelTest {
     fun `初始化加载乐器列表与默认吉他定弦`() {
         val vm = makeVm()
         val s = vm.uiState.value
-        assertEquals(4, s.instruments.size)
+        assertEquals(8, s.instruments.size)
         assertEquals("guitar", s.instrumentId)
         assertEquals(InstrumentKind.STRING, s.kind)
         assertEquals("standard", s.tuningId)
@@ -321,6 +332,29 @@ class InstrumentViewModelTest {
         stream.emitEvent(null, signalState = SignalState.QUIET)
         assertNull(vm.uiState.value.centsToTarget)
         assertTrue(vm.uiState.value.strings.none { it.active || it.inTune })
+    }
+
+    @Test
+    fun `容器笛固定调性支持十二音与两个背孔`() {
+        val vm = makeVm()
+        for ((id, kind, count) in listOf(
+            Triple("ocarina", WindFigureKind.OCARINA, 12),
+            Triple("xun", WindFigureKind.XUN, 10),
+        )) {
+            vm.selectInstrument(id)
+            val state = vm.uiState.value
+            assertEquals(kind, state.windFigure)
+            assertEquals(2, state.backHoleCount)
+            assertFalse(state.supportsTongyin)
+            assertTrue(state.supportsChromatic)
+            assertEquals(if (count == 12) 21 else 18, state.detailNotes.size)
+            assertTrue(state.detailNotes.all { it.holes.size == count })
+            val last = state.notes.last()
+            vm.previewMainFingering(last.fingeringId)
+            assertEquals(last.fingeringId, vm.uiState.value.mainPreviewFingeringId)
+            vm.previewMainFingering(last.fingeringId)
+            assertNull(vm.uiState.value.mainPreviewFingeringId)
+        }
     }
 
     @Test

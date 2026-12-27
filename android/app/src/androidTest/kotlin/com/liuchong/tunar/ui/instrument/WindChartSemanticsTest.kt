@@ -79,6 +79,38 @@ class WindChartSemanticsTest {
     }
 
     @Test
+    fun vesselChartFollowsPreviewAndDistinguishesBothThumbs() {
+        val preview = mutableStateOf<Int?>(null)
+        val notes = chart(10).filter { it.semitones <= 17 }.map {
+            if (it.semitones == 17) it.copy(holes = List(10) { HoleMark.OPEN }) else it
+        }
+        composeRule.setContent {
+            MaterialTheme {
+                WindFingeringTable(
+                    figure = WindFigureKind.XUN,
+                    notes = notes,
+                    holeCount = 10,
+                    backHoleCount = 2,
+                    title = "D 大调 · 10 孔",
+                    previewFingeringId = preview.value,
+                    tongyinDegree = 0,
+                    transposable = false,
+                    naturalScaleOnly = true,
+                    onPreview = { preview.value = if (preview.value == it) null else it },
+                    onStepTongyin = { error("固定调性") },
+                    onOpenDetail = {},
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+        composeRule.onNodeWithContentDescription("左背孔闭，右背孔闭", substring = true).fetchSemanticsNode()
+        composeRule.onNodeWithText("N67").performClick()
+        composeRule.onNodeWithContentDescription("左背孔开，右背孔开", substring = true).fetchSemanticsNode()
+        composeRule.onNodeWithText("N67").performClick()
+        composeRule.onNodeWithContentDescription("左背孔闭，右背孔闭", substring = true).fetchSemanticsNode()
+    }
+
+    @Test
     fun xiaoChartPreviewsCellsAndTransposesByDragOrAction() {
         var totalStep = 0
         val preview = mutableStateOf<Int?>(null)

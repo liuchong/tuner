@@ -564,7 +564,8 @@ private fun TargetFingering(config: PracticeConfig) {
     if (variant != null && fingering != null) PracticeCard("目标指法示范 · ${variant.displayName}") {
         Text(fingering.label)
         WindTubeFigure(WindFigureKind.of(config.instrumentId), fingering.holes, variant.backHoleCount.toInt(), true,
-            FigureInk.from(LocalLumenColors.current), Modifier.align(Alignment.CenterHorizontally).width(96.dp).height(230.dp))
+            FigureInk.from(LocalLumenColors.current), Modifier.align(Alignment.CenterHorizontally).fillMaxWidth()
+                .height(if (config.instrumentId == "zhudi") 90.dp else 230.dp))
         Text("示范所选目标指法，不代表实际按法识别。", style = MaterialTheme.typography.labelSmall)
     }
 }

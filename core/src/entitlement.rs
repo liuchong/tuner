@@ -180,7 +180,11 @@ pub fn is_string_tuning_pro(instrument_id: &str, tuning_id: &str) -> bool {
 pub fn is_wind_variant_pro(instrument_id: &str, variant_id: &str) -> bool {
     !matches!(
         (instrument_id, variant_id),
-        ("dongxiao", "g_xiao_x8") | ("zhudi", "d_qudi_d6") | ("shakuhachi", "shaku_1_8")
+        ("dongxiao", "g_xiao_x8")
+            | ("zhudi", "d_qudi_d6")
+            | ("shakuhachi", "shaku_1_8")
+            | ("ocarina", "ocarina_ac")
+            | ("xun", "xun_ad")
     )
 }
 

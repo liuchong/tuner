@@ -525,3 +525,7 @@ New UniFFI records include InputPolicy, ResolvedInputPolicy, InputDiagnostics, I
 - **Entitlements & Trial**: Exports `ProFeature`, `EntitlementTier`, `EntitlementState`, `ProFeatureSpec`, and functions `evaluate_entitlement`, `grant_rewarded_trial`, `is_feature_unlocked`, `is_string_tuning_pro`, `is_wind_variant_pro`, `is_metronome_sound_pro`, and `list_pro_features`.
 - **Metronome Presets**: Exports `MetronomePreset`, `MetronomePresetError`, and functions `default_metronome_presets`, `validate_metronome_preset`, `encode_metronome_presets_json`, and `decode_metronome_presets_json`.
 - **Reference Tone Extensions**: Exports `ReferenceTimbre`, `ReferenceToneProfile`, `IntervalRatioSet`, `IntervalReference`, and functions `reference_tone_profile` and `list_interval_references`.
+
+## Wind instruments
+
+The fixed-key variants ocarina_ac and xun_ad expose 13/21 and 11/18 pitches respectively in scale/chromatic scope. The tonic is C5 or D4, independent of the transposition control.

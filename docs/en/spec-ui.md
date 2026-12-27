@@ -46,9 +46,7 @@ behavior and interaction.
 From top to bottom the page shows the instrument switcher, the model-control row, the
 instrument figure, the target readout, and the dial (2026-09-29).
 
-- **Instrument switcher**: the six instruments (guitar, ukulele, guqin, zhudi, dongxiao,
-  shakuhachi) are square tiles on one row, justified to both edges with no horizontal
-  scrolling. Each tile is 48 × 48 dp/pt with a line-art glyph in the same style as the instrument figure above the
+- **Instrument switcher**: eight instruments share one row with adaptive widths. Each tile is 48 dp/pt high with a line-art glyph in the same style as the instrument figure above the
   name. The selected tile uses an accent outline, a light accent fill, and accent glyph and
   text; tiles scale slightly on press.
 - **Model-control row**: strings show a tuning dropdown, a headstock segmented control
@@ -101,12 +99,9 @@ instrument figure, the target readout, and the dial (2026-09-29).
   across the strings, activates the matching button (manual lock); accessibility offers
   "previous string" and "next string" actions.
 
-### 2.2 Winds — zhudi, dongxiao, shakuhachi
+### 2.2 Winds — zhudi, dongxiao, shakuhachi, ocarina and xun
 
-All three winds use this section's "complete instrument drawing + three range columns"
-table (2026-09-29). The text below uses the dongxiao as the reference; the zhudi and
-shakuhachi differ only in the drawing, range names, and available abilities (see the last
-item of this section). The figure area is a rounded card.
+All five winds use a rounded card. The xiao and shakuhachi stand beside the range columns. The transverse dizi spans the top of its chart. The ocarina and xun use two columns beside their diagrams. The text below uses the dongxiao as the reference.
 
 - Dongxiao provides G/F keys and eight-/six-hole variants for each key. Eight-hole is
   the default on first entry and when no prior compatible choice exists. Changing key
@@ -178,6 +173,7 @@ item of this section). The figure area is a rounded card.
   Instrument construction and schools may use alternatives; visible and accessibility
   copy must not claim a single authoritative fingering.
 - Per-instrument differences:
+  - Ocarina and xun: show the fixed model with an open/closed and thumb-hole legend. The card title shows the depicted note and calibrated frequency. The low and middle columns are ordered by pitch. Show the left and right thumb holes separately.
   - Zhudi: the drawing shows the embouchure, the membrane hole (dedicated color), and six
     front holes, with no back hole and no hole-system switch. Range names, solfège-drag
     transposition, and chromatic detail match the dongxiao.

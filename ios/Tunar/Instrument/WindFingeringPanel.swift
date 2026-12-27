@@ -2,34 +2,42 @@ import SwiftUI
 
 /// 管乐型号控件：调性 / 尺寸下拉 + 孔制分段（仅洞箫有两种孔制）。
 struct WindVariantControls: View {
+    @Environment(\.lumen) private var palette
     @ObservedObject var vm: InstrumentViewModel
     @ObservedObject private var entitlement = EntitlementStore.shared
 
     var body: some View {
         let unlocked = entitlement.isFeatureUnlocked(.windFullLibrary)
         HStack(spacing: Lumen.Spacing.sm) {
-            Menu {
-                ForEach(vm.keyNames, id: \.self) { name in
-                    let targetId = vm.windVariantId(keyName: name, holeSystem: vm.holeSystem) ?? ""
-                    let locked = !unlocked && !targetId.isEmpty && entitlement.isWindVariantPro(instrumentId: vm.instrumentId, variantId: targetId)
-                    Button {
-                        if !locked || entitlement.requireOrPrompt(.windFullLibrary) {
-                            vm.selectKey(name)
-                        }
-                    } label: {
-                        let title = locked ? "\(name) · PRO" : name
-                        if name == vm.keyName {
-                            Label(title, systemImage: "checkmark")
-                        } else {
-                            Text(title)
+            if vm.windFigure.vessel {
+                Text(vm.keyName).font(.headline)
+                Spacer(minLength: 4)
+                Text("● 按   ○ 放").font(.caption).foregroundStyle(.secondary)
+                Text("● 背孔").font(.caption).foregroundStyle(palette.figureInk.back)
+            } else {
+                Menu {
+                    ForEach(vm.keyNames, id: \.self) { name in
+                        let targetId = vm.windVariantId(keyName: name, holeSystem: vm.holeSystem) ?? ""
+                        let locked = !unlocked && !targetId.isEmpty && entitlement.isWindVariantPro(instrumentId: vm.instrumentId, variantId: targetId)
+                        Button {
+                            if !locked || entitlement.requireOrPrompt(.windFullLibrary) {
+                                vm.selectKey(name)
+                            }
+                        } label: {
+                            let title = locked ? "\(name) · PRO" : name
+                            if name == vm.keyName {
+                                Label(title, systemImage: "checkmark")
+                            } else {
+                                Text(title)
+                            }
                         }
                     }
+                } label: {
+                    RoundedControlLabel(title: vm.keyName)
                 }
-            } label: {
-                RoundedControlLabel(title: vm.keyName)
+                .accessibilityLabel("\(vm.windFigure.displayName)型号，\(vm.keyName)")
             }
-            .accessibilityLabel("\(vm.windFigure.displayName)型号，\(vm.keyName)")
-            Spacer(minLength: 0)
+            if !vm.windFigure.vessel { Spacer(minLength: 0) }
             if vm.holeSystems.count > 1 {
                 LumenSegmented(
                     options: vm.holeSystems,
@@ -96,7 +104,7 @@ private struct WindChromaticDetail: View {
                     vm: vm,
                     notes: vm.chromaticNotes,
                     scope: .chromatic,
-                    title: "\(vm.detailKeyDisplay) · 十二孔位三音区",
+                    title: vm.windFigure.vessel ? vm.detailKeyDisplay : "\(vm.detailKeyDisplay) · 十二孔位三音区",
                     metrics: .phone,
                     ink: palette.figureInk,
                     onOpenDetail: nil

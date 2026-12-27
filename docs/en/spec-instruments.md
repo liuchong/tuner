@@ -95,8 +95,7 @@ and distinct pinned and live-hit highlights. The zhudi has no hole-system switch
 
 ## 5. Dongxiao (`dongxiao`, G/F, eight holes by default)
 
-The dongxiao is the reference design for the wind table; the zhudi and shakuhachi reuse
-this section's layout and interaction, with their differences described in §4 and §6:
+The dongxiao is the reference design for the wind table; the shakuhachi shares this layout and the horizontal zhudi retains the three columns and interactions, with their differences described in §4 and §6:
 
 - G and F keys each provide eight-hole and six-hole variants. Eight-hole is the
   default; users may switch to six-hole.
@@ -198,3 +197,7 @@ solfège-drag transposition and no chromatic detail.
   primary fingering while allowing documented alternatives for instrument differences.
 - New instruments or tunings update this specification before implementation and add
   core tests.
+
+## 7. Ocarina and xun
+
+The [12-hole AC ocarina](https://playocarina.com/fingering-chart/12-hole-ocarina-fingering-chart.pdf) spans A4–F6. Read the left hand from little finger to index then its subhole, the right from index to little finger then its subhole. The [10-hole AD xun](https://www.imperialcityocarina.com/images/cache/ad-xun-fingering-chart.pdf) spans D4–G5. Read the left and right columns from the wide end toward the lip. Both charts end with the left and right thumb holes. These are specific models, with fixed keys and a chromatic view.

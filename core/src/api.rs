@@ -457,7 +457,7 @@ pub fn list_instruments() -> Vec<Instrument> {
     let mut out: Vec<Instrument> = tuning::list_string_instruments()
         .map(tuning::instrument_meta)
         .collect();
-    for id in ["zhudi", "dongxiao", "shakuhachi"] {
+    for id in fingering::WIND_IDS {
         if let Some(meta) = fingering::wind_instrument_meta(id) {
             out.push(meta);
         }
@@ -635,7 +635,7 @@ pub fn wind_fingering_chart(
             })
             .collect()
     };
-    let tongyin_solfege = panel_solfege(degree, 0);
+    let tongyin_solfege = panel_solfege(v.fundamental_midi.rem_euclid(12) as u8, tonic_pc);
     let tonic_name = note::NOTE_NAMES[tonic_pc as usize].to_string();
     Some(WindChart {
         variant_id: v.id.to_string(),
@@ -649,6 +649,8 @@ pub fn wind_fingering_chart(
         tonic_name: tonic_name.clone(),
         key_display: if v.supports_tongyin() {
             format!("筒音作{tongyin_solfege} · {tonic_name}宫")
+        } else if v.supports_chromatic() {
+            format!("{tonic_name} 大调 · {} 孔", v.hole_count())
         } else {
             format!("五声羽调 · {tonic_name}羽")
         },
@@ -690,7 +692,7 @@ fn make_wind_fingering(
     } else {
         fingering::fingering_kind(pattern)
     };
-    let (solfege, in_scale) = if variant.supports_tongyin() {
+    let (solfege, in_scale) = if variant.supports_chromatic() {
         (
             panel_solfege(pc, tonic_pc),
             fingering::in_gong_scale(pc, tonic_pc),
@@ -718,7 +720,11 @@ fn make_wind_fingering(
         label: variant.label_at(label_index, pitch_semitones),
         holes: pattern.chars().map(hole_mark_of).collect(),
         fingering_kind,
-        anchor_hole: fingering::fingering_anchor_hole(pattern),
+        anchor_hole: if variant.is_vessel() {
+            None
+        } else {
+            fingering::fingering_anchor_hole(pattern)
+        },
         note_name: note::midi_to_name(midi, &mut name_buf)
             .unwrap_or("")
             .to_string(),
@@ -726,7 +732,7 @@ fn make_wind_fingering(
         freq_hz: note::midi_to_freq(midi as f64, note::A4_DEFAULT),
         solfege,
         in_scale,
-        overblown: !matches!(register, WindRegister::Low),
+        overblown: !variant.is_vessel() && !matches!(register, WindRegister::Low),
     }
 }
 
@@ -1537,9 +1543,56 @@ mod tests {
     }
 
     #[test]
+    fn vessels_use_fixed_tonics_and_measured_patterns() {
+        for (id, start, tonic, n, count, holes) in [
+            ("ocarina_ac", 69, 0, 13, 21, 12),
+            ("xun_ad", 62, 2, 11, 18, 10),
+        ] {
+            let scale = wind_fingering_chart(id.into(), 7, FingeringScope::Scale).unwrap();
+            let all = wind_fingering_chart(id.into(), 2, FingeringScope::Chromatic).unwrap();
+            assert_eq!((scale.notes.len(), all.notes.len()), (n, count));
+            assert_eq!((all.tonic_pc, all.back_hole_count), (tonic, 2));
+            for (i, note) in all.notes.iter().enumerate() {
+                assert_eq!(note.midi, start + i as i32);
+                assert_eq!(note.holes.len(), holes);
+                assert!(!note.overblown && note.anchor_hole.is_none());
+                assert_eq!(
+                    note.in_scale,
+                    scale
+                        .notes
+                        .iter()
+                        .any(|s| s.midi == note.midi && s.holes == note.holes)
+                );
+            }
+            assert!(
+                all.notes
+                    .first()
+                    .unwrap()
+                    .holes
+                    .iter()
+                    .all(|h| matches!(h, HoleMark::Closed))
+            );
+            assert!(
+                all.notes
+                    .last()
+                    .unwrap()
+                    .holes
+                    .iter()
+                    .all(|h| matches!(h, HoleMark::Open))
+            );
+            if start == 69 {
+                assert_eq!(all.notes[0].freq_hz, 440.0);
+                assert_eq!(all.notes[3].solfege, "1");
+            } else {
+                assert!(matches!(all.notes[1].holes[4], HoleMark::Half));
+            }
+        }
+    }
+
+    #[test]
     fn list_all_instruments() {
         let instruments = list_instruments();
-        assert_eq!(instruments.len(), 6);
+        assert_eq!(instruments.len(), 8);
         let ids: Vec<&str> = instruments.iter().map(|i| i.id.as_str()).collect();
         for want in [
             "guitar",
@@ -1548,6 +1601,8 @@ mod tests {
             "zhudi",
             "dongxiao",
             "shakuhachi",
+            "ocarina",
+            "xun",
         ] {
             assert!(ids.contains(&want), "缺少 {want}");
         }

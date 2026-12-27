@@ -371,10 +371,12 @@ struct PracticeWorkspaceView: View {
                let chart = CorePresets.windFingeringChart(variantId: variant.id, tongyinDegree: variant.defaultTongyinDegree,
                     scope: variant.supportsChromatic ? .chromatic : .scale),
                let note = chart.notes.first(where: { $0.fingeringId == model.displayConfig.fingeringId }) {
-                HStack {
-                    WindTubeFigure(kind: WindFigureKind(instrumentId: model.displayConfig.instrumentId), holes: note.holes,
+                let kind = WindFigureKind(instrumentId: model.displayConfig.instrumentId)
+                let layout = kind.wide ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout())
+                layout {
+                    WindTubeFigure(kind: kind, holes: note.holes,
                         backHoleCount: Int(variant.backHoleCount), highlighted: true, ink: figureInk)
-                        .frame(width: 90, height: 250)
+                        .frame(width: kind.wide ? nil : 90, height: kind == .dizi ? 90 : 250)
                     VStack(alignment: .leading) {
                         Text(note.noteName.replacingOccurrences(of: "#", with: "♯")).font(.title)
                         Text(note.label).font(.callout)

@@ -309,6 +309,12 @@ pub const SHAKUHACHI_LABELS: [&str; 11] = [
 pub enum FingeringSource {
     /// 孔制类：孔位组合决定音高，支持筒音唱名转调与十二音展开。
     Holes(&'static HoleSystemDef),
+    /// 容器笛按实际音高查表，最低音不一定是主音。
+    Vessel {
+        tonic_offset: i32,
+        scale: &'static [i32],
+        patterns: &'static [&'static str],
+    },
     /// 固定音阶类：音阶偏移、指法名与各音孔位（尺八变化音靠俯仰口风，不由孔位决定，
     /// 因此不支持筒音转调与十二音展开）。
     Scale {
@@ -411,19 +417,91 @@ pub const TONGYIN_SOL5: u8 = 7;
 pub const TONGYIN_DO1: u8 = 0;
 /// 筒音作 2 的半音级。
 pub const TONGYIN_RE2: u8 = 2;
+pub const WIND_IDS: [&str; 5] = ["zhudi", "dongxiao", "shakuhachi", "ocarina", "xun"];
+
+// 每行从最低音起逐半音上行。孔序及指法出处见 docs/spec-instruments.md。
+// 陶笛左右手各四主孔 + 副孔，末尾为左、右拇指。
+const OCARINA: WindVariantDef = WindVariantDef {
+    id: "ocarina_ac",
+    key_id: "ocarina_ac",
+    key_name: "中音 C 调陶笛 · 12 孔",
+    fundamental_midi: 69,
+    source: FingeringSource::Vessel {
+        tonic_offset: 3,
+        scale: &[0, 2, 3, 5, 7, 8, 10, 12, 14, 15, 17, 19, 20],
+        patterns: &[
+            "CCCCCCCCCCCC",
+            "CCCCCCCCCOCC",
+            "CCCCOCCCCCCC",
+            "CCCCOCCCCOCC",
+            "CCCCOCCCOCCC",
+            "CCCCOCCCOOCC",
+            "CCCCOCCOOCCC",
+            "CCCCOCCOOOCC",
+            "CCCCOCOOOOCC",
+            "CCCCOOOCOOCC",
+            "CCCCOOOOOOCC",
+            "COCCOOOCOOCC",
+            "COCCOOOOOOCC",
+            "COOCOOOCOOCC",
+            "COOCOOOOOOCC",
+            "COOOOOOOOOCC",
+            "COOOOOOCOOOC",
+            "COOOOOOOOOOC",
+            "COOOOOOCOOOO",
+            "COOOOOOOOOOO",
+            "OOOOOOOOOOOO",
+        ],
+    },
+};
+
+// 埙左右各四孔，从宽端到吹口，末尾为左、右拇指。
+const XUN: WindVariantDef = WindVariantDef {
+    id: "xun_ad",
+    key_id: "xun_ad",
+    key_name: "中音 D 调埙 · 10 孔",
+    fundamental_midi: 62,
+    source: FingeringSource::Vessel {
+        tonic_offset: 0,
+        scale: &[0, 2, 4, 5, 7, 9, 11, 12, 14, 16, 17],
+        patterns: &[
+            "CCCCCCCCCC",
+            "CCCCHCCCCC",
+            "CCCCOCCCCC",
+            "CCCCOCOCCC",
+            "CCCCOOCCCC",
+            "CCCCOOOCCC",
+            "CCCCOOCOCC",
+            "CCCCOOOOCC",
+            "COCCOCOOCC",
+            "COCCOOOOCC",
+            "COOCOCOOCC",
+            "COOCOOOOCC",
+            "COOOOOOOCC",
+            "COOCOOOOOC",
+            "COOOOOOOOC",
+            "COOCOOOOOO",
+            "COOOOOOOOO",
+            "OOOOOOOOOO",
+        ],
+    },
+};
+
 /// 按乐器 id 查全部型号。
 pub fn wind_variants(instrument_id: &str) -> Option<&'static [WindVariantDef]> {
     match instrument_id {
         "zhudi" => Some(&ZHUDI_VARIANTS),
         "dongxiao" => Some(&DONGXIAO_VARIANTS),
         "shakuhachi" => Some(&SHAKUHACHI_VARIANTS),
+        "ocarina" => Some(&[OCARINA]),
+        "xun" => Some(&[XUN]),
         _ => None,
     }
 }
 
 /// 按型号 id 查型号定义。
 pub fn find_wind_variant(variant_id: &str) -> Option<&'static WindVariantDef> {
-    ["zhudi", "dongxiao", "shakuhachi"]
+    WIND_IDS
         .iter()
         .filter_map(|id| wind_variants(id))
         .flatten()
@@ -446,6 +524,8 @@ pub fn wind_display_name(id: &str) -> Option<&'static str> {
         "zhudi" => Some("竹笛"),
         "dongxiao" => Some("洞箫"),
         "shakuhachi" => Some("尺八"),
+        "ocarina" => Some("陶笛"),
+        "xun" => Some("埙"),
         _ => None,
     }
 }
@@ -464,8 +544,12 @@ impl WindVariantDef {
     pub fn hole_system(&self) -> Option<&'static HoleSystemDef> {
         match self.source {
             FingeringSource::Holes(s) => Some(s),
-            FingeringSource::Scale { .. } => None,
+            _ => None,
         }
+    }
+
+    pub fn is_vessel(&self) -> bool {
+        matches!(self.source, FingeringSource::Vessel { .. })
     }
 
     /// 是否支持筒音唱名转调（孔制类支持 12 个半音级）。
@@ -477,6 +561,7 @@ impl WindVariantDef {
     pub fn hole_count(&self) -> u8 {
         match self.source {
             FingeringSource::Holes(s) => s.hole_count,
+            FingeringSource::Vessel { patterns, .. } => patterns[0].len() as u8,
             FingeringSource::Scale { hole_count, .. } => hole_count,
         }
     }
@@ -485,6 +570,7 @@ impl WindVariantDef {
     pub fn back_hole_count(&self) -> u8 {
         match self.source {
             FingeringSource::Holes(s) => s.back_hole_count,
+            FingeringSource::Vessel { .. } => 2,
             FingeringSource::Scale {
                 back_hole_count, ..
             } => back_hole_count,
@@ -496,6 +582,9 @@ impl WindVariantDef {
     /// 筒音作 5 → 宫 = 筒音 − 7；作 1 → 宫 = 筒音；作 2 → 宫 = 筒音 − 2。
     /// 固定音阶类（尺八）以筒音为五声羽调主音，忽略 `tongyin_degree`。
     pub fn tonic_pc(&self, tongyin_degree: u8) -> u8 {
+        if let FingeringSource::Vessel { tonic_offset, .. } = self.source {
+            return (self.fundamental_midi + tonic_offset).rem_euclid(12) as u8;
+        }
         let degree = if self.supports_tongyin() {
             (tongyin_degree % 12) as i32
         } else {
@@ -504,9 +593,9 @@ impl WindVariantDef {
         (self.fundamental_midi - degree).rem_euclid(12) as u8
     }
 
-    /// 是否支持十二音展开（只有孔制类的音高完全由孔位组合决定）。
+    /// 是否支持十二音展开（尺八的变化音靠口风）。
     pub fn supports_chromatic(&self) -> bool {
-        self.hole_system().is_some()
+        !matches!(self.source, FingeringSource::Scale { .. })
     }
 
     /// 该型号在指定范围下的音阶半音偏移（升序）。
@@ -517,6 +606,15 @@ impl WindVariantDef {
             FingeringSource::Holes(_) if chromatic => &CHROMATIC_OFFSETS,
             FingeringSource::Holes(_) => &SCALE_OFFSETS,
             FingeringSource::Scale { offsets, .. } => offsets,
+            FingeringSource::Vessel {
+                scale, patterns, ..
+            } => {
+                if chromatic {
+                    &CHROMATIC_OFFSETS[..patterns.len()]
+                } else {
+                    scale
+                }
+            }
         }
     }
 
@@ -524,6 +622,12 @@ impl WindVariantDef {
     pub fn label_at(&self, index: usize, semitones: i32) -> String {
         match self.source {
             FingeringSource::Holes(system) => hole_label(system, semitones),
+            FingeringSource::Vessel { .. } => {
+                let mut buf = [0; 5];
+                crate::note::midi_to_name(self.fundamental_midi + semitones, &mut buf)
+                    .unwrap_or_default()
+                    .to_string()
+            }
             FingeringSource::Scale { labels, .. } => {
                 labels.get(index).copied().unwrap_or_default().to_string()
             }
@@ -534,7 +638,7 @@ impl WindVariantDef {
     pub fn pattern_at(&self, semitones: i32) -> &'static str {
         match self.source {
             FingeringSource::Holes(system) => hole_pattern(system, semitones),
-            FingeringSource::Scale { .. } => self.pattern_at_pitch(semitones).unwrap_or(""),
+            _ => self.pattern_at_pitch(semitones).unwrap_or(""),
         }
     }
 
@@ -542,6 +646,7 @@ impl WindVariantDef {
     pub fn pattern_at_pitch(&self, semitones: i32) -> Option<&'static str> {
         match self.source {
             FingeringSource::Holes(system) => hole_pattern_at_pitch(system, semitones),
+            FingeringSource::Vessel { patterns, .. } => patterns.get(semitones as usize).copied(),
             FingeringSource::Scale {
                 offsets, patterns, ..
             } => offsets
@@ -710,7 +815,7 @@ mod tests {
         assert_eq!(ZHUDI_VARIANTS.len(), 5);
         assert_eq!(DONGXIAO_VARIANTS.len(), 4); // 2 调 × 2 孔制
         assert_eq!(SHAKUHACHI_VARIANTS.len(), 4);
-        let mut ids: Vec<_> = ["zhudi", "dongxiao", "shakuhachi"]
+        let mut ids: Vec<_> = WIND_IDS
             .iter()
             .filter_map(|id| wind_variants(id))
             .flatten()

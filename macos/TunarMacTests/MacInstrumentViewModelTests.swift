@@ -1,4 +1,5 @@
 import Combine
+import SwiftUI
 import XCTest
 @testable import TunarMac
 
@@ -60,6 +61,52 @@ final class MacInstrumentViewModelTests: XCTestCase {
         XCTAssertEqual(outlet?.notes.map(\.id), [0, 12, 24])
         XCTAssertEqual(rows.first { $0.baseSemitones == 1 }?.anchorHole, 0)
         XCTAssertEqual(rows.first { $0.baseSemitones == 10 }?.anchorHole, 7)
+    }
+
+    @MainActor
+    func testWindFiguresRenderAtCompactWidth() throws {
+        let subject = PassthroughSubject<AnalysisFrame, Never>()
+        let vm = InstrumentViewModel(events: subject.eraseToAnyPublisher())
+        for id in ["zhudi", "dongxiao", "shakuhachi", "ocarina", "xun"] {
+            vm.selectInstrument(id)
+            let chart = WindFingeringTable(
+                vm: vm, notes: vm.scaleNotes, scope: .scale, title: vm.keyDisplay,
+                metrics: .phone, ink: MacTheme.figureInk, onOpenDetail: nil
+            )
+            .frame(width: 320, height: 280)
+            .padding(12)
+            .background(Color(nsColor: .windowBackgroundColor))
+            let renderer = ImageRenderer(content: chart)
+            renderer.scale = 3
+            let image = try XCTUnwrap(renderer.nsImage)
+            XCTAssertEqual(image.size.width, 344)
+            let preview = XCTAttachment(image: image)
+            preview.name = id
+            preview.lifetime = .keepAlways
+            add(preview)
+        }
+    }
+
+    func testFixedKeyVesselsUseTwoThumbHolesAndChromaticCharts() {
+        let subject = PassthroughSubject<AnalysisFrame, Never>()
+        let vm = InstrumentViewModel(events: subject.eraseToAnyPublisher())
+        vm.selectInstrument("ocarina")
+        XCTAssertEqual(vm.windFigure, .ocarina)
+        XCTAssertFalse(vm.supportsTongyin)
+        XCTAssertTrue(vm.supportsChromatic)
+        XCTAssertEqual(vm.backHoleCount, 2)
+        XCTAssertEqual(vm.scaleNotes.count, 13)
+        XCTAssertEqual(vm.chromaticNotes.count, 21)
+        XCTAssertEqual(vm.chromaticNotes.first?.midi, 69)
+        XCTAssertEqual(vm.chromaticNotes.last?.holes, Array(repeating: .open, count: 12))
+        vm.selectInstrument("xun")
+        XCTAssertEqual(vm.windFigure, .xun)
+        XCTAssertEqual(vm.backHoleCount, 2)
+        XCTAssertEqual(vm.scaleNotes.count, 11)
+        XCTAssertEqual(vm.chromaticNotes.count, 18)
+        XCTAssertEqual(vm.chromaticNotes.first?.midi, 62)
+        XCTAssertEqual(vm.chromaticNotes.dropFirst().first?.holes[4], .half)
+        XCTAssertTrue(vm.chromaticNotes.allSatisfy { $0.holes.count == 10 })
     }
 
     func testZhudiAndShakuhachiShareTheAnchoredChart() {
