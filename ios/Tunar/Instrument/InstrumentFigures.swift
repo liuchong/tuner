@@ -878,7 +878,7 @@ private struct WindArt {
         self.kind = kind
         self.size = size
         let design: CGSize = switch kind {
-        case .ocarina: CGSize(width: 320, height: 230)
+        case .ocarina: CGSize(width: 320, height: 263)
         case .xun: CGSize(width: 220, height: 275)
         case .dizi: CGSize(width: 640, height: 120)
         default: CGSize(width: 100, height: 400)
@@ -892,18 +892,18 @@ private struct WindArt {
     private var ports: [(CGFloat, CGFloat, CGFloat)] {
         switch kind {
         case .ocarina: [
-            (54, 130, 10),
-            (91, 114, 12),
-            (127, 104, 12),
-            (165, 108, 13),
-            (125, 130, 7),
-            (196, 93, 12),
-            (231, 87, 12),
-            (262, 96, 12),
-            (285, 118, 10),
-            (224, 111, 7),
-            (130, 206, 10),
-            (190, 206, 10),
+            (34, 49, 9),
+            (68, 42, 11),
+            (101, 32, 11),
+            (128, 68, 12),
+            (74, 65, 6),
+            (162, 65, 11),
+            (193, 50, 10),
+            (223, 39, 10),
+            (255, 40, 8),
+            (185, 29, 6),
+            (106, 240, 11),
+            (211, 240, 11),
         ]
         case .xun: [
             (82, 174, 11),
@@ -1052,30 +1052,104 @@ private struct WindSurface {
         }
     }
 
+    private func wash(_ path: Path, _ x: Int, _ y: Int, _ u: Int, _ v: Int, _ colors: UInt32...) {
+        ctx.fill(path, with: .linearGradient(Gradient(colors: colors.map(Finish.rgb)),
+                                             startPoint: CGPoint(x: x, y: y), endPoint: CGPoint(x: u, y: v)))
+    }
+
+    private func porcelain(_ body: Path) {
+        for i in 1...8 {
+            ctx.fill(body.offsetBy(dx: CGFloat(i) * 0.35, dy: CGFloat(i)),
+                     with: .color(Finish.rgb(0x1F395E).opacity(0.025)))
+        }
+        wash(body, 112, 9, 123, 133, 0x8EABC4, 0xEFF6F6, 0xFCFDF8, 0xCEDEE7, 0x93AEC6, 0x3A5F86)
+    }
+
+    private func glaze(_ body: Path) {
+        var surface = ctx
+        surface.clip(to: body)
+        let light = Gradient(colors: [.white.opacity(0.28), .clear, .clear, Finish.rgb(0x0D2E5E).opacity(0.48)])
+        surface.fill(body, with: .radialGradient(light, center: CGPoint(x: 145, y: 65), startRadius: 0, endRadius: 173))
+        surface.stroke(body, with: .color(.white.opacity(0.36)), lineWidth: 5)
+        surface.stroke(body, with: .color(Finish.rgb(0x193C66).opacity(0.54)), lineWidth: 2)
+        let gleam = contour(31, 33, 55, 11, 156, 10, 202, 18, 152, 17, 67, 15, 31, 33)
+        surface.fill(gleam, with: .color(.white.opacity(0.82)))
+        surface.fill(contour(229, 20, 262, 21, 295, 27, 301, 32, 279, 27, 250, 26, 229, 20),
+                     with: .color(.white.opacity(0.72)))
+    }
+
+    private func thumbLabels() {
+        let textColor = Color.primary.opacity(0.68)
+        for (x, label) in [(79, "左"), (238, "右")] {
+            ctx.draw(Text(label).font(.system(size: 18, weight: .medium)).foregroundColor(textColor),
+                     at: CGPoint(x: x, y: 240))
+        }
+        ctx.stroke(contour(142, 240, 150, 240, 166, 240, 175, 240),
+                   with: .color(textColor.opacity(0.4)), lineWidth: 1.5)
+    }
+
     private func ocarina() {
-        // 偏心风道向上收口，腹腔从长尾渐宽，右侧鼓起。
-        let body = contour(11, 135,
-            30, 107, 70, 77, 134, 65,
-            147, 61, 157, 17, 166, 9,
-            174, 6, 201, 11, 202, 17,
-            203, 35, 191, 49, 206, 52,
-            277, 43, 324, 74, 307, 122,
-            290, 174, 208, 185, 144, 166,
-            94, 151, 58, 159, 15, 151,
-            7, 149, 6, 142, 11, 135)
-        shell(body, 125, 65, 183, 0xCBF4E2, 0x54B6A8, 0x157A80, 0x103547)
-        stroke(contour(153, 66, 165, 47, 166, 24, 173, 16), 0xDAFFF1, 5)
-        stroke(contour(167, 12, 176, 11, 195, 15, 199, 18), 0x173C40, 5)
-        stroke(contour(198, 67, 238, 56, 285, 67, 293, 92), 0xACEEE0, 4)
-        stroke(contour(93, 88, 112, 77, 134, 76, 149, 74), 0xF2FFF3, 3)
-        oval(69, 99, 10, 4, 0xDEF6E1)
-        // 釉下金枝和叶纹沿腹线延伸。
-        stroke(contour(75, 143, 169, 137, 204, 202, 293, 128), 0xE7C88A, 2)
-        stroke(contour(217, 159, 221, 142, 235, 135, 249, 130), 0xE7C88A, 2)
-        fill(contour(231, 141, 222, 139, 225, 126, 230, 122, 233, 127, 235, 132, 231, 141), 0xF1D497)
-        fill(contour(229, 145, 239, 137, 253, 138, 263, 140, 253, 145, 238, 150, 229, 145), 0xF1D497)
-        oval(25, 139, 5, 4, 0x082E38)
-        thumbRest(160, 206, 0x145E61, 0x59B3A1)
+        // 演奏者俯视：左侧共鸣腔较宽，右端收尖。吹嘴两侧延续器腹的曲线。
+        let body = contour(9, 54,
+            10, 21, 51, 11, 108, 9,
+            171, 6, 243, 15, 289, 22,
+            307, 25, 314, 29, 310, 39,
+            306, 48, 278, 53, 247, 64,
+            184, 86, 143, 110, 121, 140,
+            103, 164, 97, 184, 86, 203,
+            83, 209, 56, 201, 53, 196,
+            51, 191, 69, 166, 68, 140,
+            67, 113, 55, 108, 33, 94,
+            17, 84, 8, 71, 9, 54)
+        porcelain(body)
+        // 风道从肩部逐渐收窄，末端保留扁平的吹口。
+        let neck = contour(68, 133,
+            85, 139, 103, 136, 129, 130,
+            108, 156, 98, 182, 86, 203,
+            83, 209, 56, 201, 53, 196,
+            51, 191, 71, 163, 68, 133)
+        wash(neck, 61, 158, 107, 174, 0x6685A3, 0xABC8D9, 0xF2F9F6, 0xFFFFFF, 0xBED4DE, 0x587DA0)
+        stroke(contour(59, 181, 65, 186, 82, 191, 92, 189), 0x265084, 4)
+        stroke(contour(57, 186, 65, 191, 80, 195, 89, 194), 0xBB8D43, 2)
+        let lip = contour(53, 195, 55, 189, 88, 198, 86, 204, 83, 211, 51, 201, 53, 195)
+        wash(lip, 53, 195, 86, 204, 0x855733, 0xFDE5AD, 0xF7CA7B, 0x895431)
+        fill(contour(58, 196, 60, 193, 83, 200, 82, 203, 80, 206, 57, 199, 58, 196), 0x182A40)
+
+        // 釉下山水沿左肩展开，避开十个音孔。
+        oval(98, 86, 11, 11, 0xDDA64D)
+        let distant = contour(18, 76,
+            32, 80, 38, 63, 48, 69,
+            62, 81, 65, 89, 78, 84,
+            90, 78, 96, 98, 109, 91,
+            123, 86, 127, 77, 135, 85,
+            146, 94, 155, 87, 172, 83,
+            145, 112, 94, 143, 53, 104,
+            34, 95, 24, 87, 18, 76)
+        wash(distant, 90, 67, 90, 117, 0x4778A9, 0xA8CBDB, 0xF3FAF7)
+        let ridge = contour(22, 83,
+            36, 91, 48, 74, 57, 84,
+            70, 98, 74, 87, 87, 93,
+            101, 99, 109, 105, 127, 99,
+            140, 95, 151, 90, 162, 96,
+            121, 138, 80, 144, 53, 106,
+            43, 100, 31, 94, 22, 83)
+        wash(ridge, 95, 83, 95, 120, 0x184D8A, 0x639DC4, 0xD9ECF1)
+        let shore = contour(41, 98,
+            62, 109, 67, 94, 79, 102,
+            99, 116, 103, 115, 132, 107,
+            146, 102, 153, 99, 158, 99,
+            141, 114, 128, 125, 119, 143,
+            94, 151, 73, 145, 68, 137,
+            66, 119, 58, 108, 41, 98)
+        wash(shore, 102, 102, 91, 147, 0x346FA7, 0x153F77, 0x08234D)
+        stroke(contour(70, 134, 78, 143, 101, 145, 119, 138), 0xEBD097, 2)
+        stroke(contour(85, 104, 95, 105, 110, 104, 117, 103), 0xF8FAEB, 2)
+        stroke(contour(136, 43, 140, 43, 143, 45, 145, 48,
+            147, 43, 151, 41, 155, 41), 0x234772, 2)
+        stroke(contour(148, 33, 151, 33, 153, 34, 155, 36,
+            156, 33, 158, 31, 162, 30), 0x234772, 2)
+        glaze(body)
+        thumbLabels()
     }
 
     private func xun() {
@@ -1352,13 +1426,12 @@ struct InstrumentGlyph: View {
                 p.addLine(to: CGPoint(x: 18.5, y: y))
             }
         case "ocarina":
-            p.move(to: CGPoint(x: 2, y: 15))
-            p.addLine(to: CGPoint(x: 10, y: 9))
-            p.addLine(to: CGPoint(x: 13, y: 4))
-            p.addLine(to: CGPoint(x: 16, y: 5))
-            p.addLine(to: CGPoint(x: 16, y: 8))
-            p.addCurve(to: CGPoint(x: 13, y: 19), control1: CGPoint(x: 26, y: 7), control2: CGPoint(x: 24, y: 21))
-            p.addLine(to: CGPoint(x: 2, y: 16))
+            p.move(to: CGPoint(x: 2, y: 8))
+            p.addCurve(to: CGPoint(x: 21, y: 5.5), control1: CGPoint(x: 2, y: 3), control2: CGPoint(x: 14, y: 4))
+            p.addQuadCurve(to: CGPoint(x: 21, y: 8), control: CGPoint(x: 24, y: 6.5))
+            p.addCurve(to: CGPoint(x: 8, y: 20), control1: CGPoint(x: 12, y: 11), control2: CGPoint(x: 11, y: 13))
+            p.addLine(to: CGPoint(x: 5, y: 19))
+            p.addCurve(to: CGPoint(x: 2, y: 8), control1: CGPoint(x: 9, y: 10), control2: CGPoint(x: 2, y: 13))
             p.closeSubpath()
         case "xun":
             p.move(to: CGPoint(x: 10, y: 3))
@@ -1442,9 +1515,10 @@ struct InstrumentGlyph: View {
         case "dongxiao":
             for step in 0..<4 { dot(12, 8.5 + CGFloat(step) * 3.2, 0.8) }
         case "ocarina":
-            dot(9, 14, 1)
-            dot(13, 12, 1)
-            dot(17, 14, 1)
+            dot(5, 8, 0.9)
+            dot(8, 7, 0.9)
+            dot(11, 9, 0.9)
+            dot(14, 7, 0.9)
         case "xun":
             for x in [9, 15] as [CGFloat] {
                 dot(x, 11, 1)

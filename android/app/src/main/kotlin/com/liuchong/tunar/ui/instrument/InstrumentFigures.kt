@@ -20,6 +20,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.translate
@@ -899,7 +901,7 @@ internal fun WindTubeFigure(
     }.joinToString("，", prefix = "${holes.size}孔${kind.displayName}，")
 
     Canvas(modifier = modifier.semantics { contentDescription = description }) {
-        val art = WindArt(this, kind)
+        val art = WindArt(this, kind, ink.ink)
         art.paint()
         holes.forEachIndexed { index, mark ->
             val isBack = index >= holes.size - backHoleCount
@@ -912,9 +914,13 @@ internal fun WindTubeFigure(
 private data class Port(val x: Int, val y: Int, val radius: Int)
 
 /** 指法标记和器形共享设计坐标。竖管随表格高度伸缩，容器笛和横笛等比缩放。 */
-private class WindArt(private val canvas: DrawScope, private val kind: WindFigureKind) {
+private class WindArt(
+    private val canvas: DrawScope,
+    private val kind: WindFigureKind,
+    private val labelColor: Color,
+) {
     private val design = when (kind) {
-        WindFigureKind.OCARINA -> Size(320f, 230f)
+        WindFigureKind.OCARINA -> Size(320f, 263f)
         WindFigureKind.XUN -> Size(220f, 275f)
         WindFigureKind.DIZI -> Size(640f, 120f)
         else -> Size(100f, 400f)
@@ -925,18 +931,18 @@ private class WindArt(private val canvas: DrawScope, private val kind: WindFigur
     private val origin = Offset((canvas.size.width - design.width * sx) / 2f, (canvas.size.height - design.height * sy) / 2f)
     private val ports = when (kind) {
         WindFigureKind.OCARINA -> listOf(
-            Port(54, 130, 10),
-            Port(91, 114, 12),
-            Port(127, 104, 12),
-            Port(165, 108, 13),
-            Port(125, 130, 7),
-            Port(196, 93, 12),
-            Port(231, 87, 12),
-            Port(262, 96, 12),
-            Port(285, 118, 10),
-            Port(224, 111, 7),
-            Port(130, 206, 10),
-            Port(190, 206, 10),
+            Port(34, 49, 9),
+            Port(68, 42, 11),
+            Port(101, 32, 11),
+            Port(128, 68, 12),
+            Port(74, 65, 6),
+            Port(162, 65, 11),
+            Port(193, 50, 10),
+            Port(223, 39, 10),
+            Port(255, 40, 8),
+            Port(185, 29, 6),
+            Port(106, 240, 11),
+            Port(211, 240, 11),
         )
         WindFigureKind.XUN -> listOf(
             Port(82, 174, 11),
@@ -1061,30 +1067,112 @@ private class WindArt(private val canvas: DrawScope, private val kind: WindFigur
         }
     }
 
+    private fun wash(path: Path, x: Int, y: Int, u: Int, v: Int, vararg colors: Int) {
+        canvas.drawPath(path, Brush.linearGradient(
+            colors.map(::rgb), Offset(x.toFloat(), y.toFloat()), Offset(u.toFloat(), v.toFloat()),
+        ))
+    }
+
+    private fun porcelain(body: Path) {
+        for (i in 1..8) {
+            canvas.translate(i * 0.35f, i.toFloat()) {
+                drawPath(body, rgb(0x1F395E).copy(alpha = 0.025f))
+            }
+        }
+        wash(body, 112, 9, 123, 133, 0x8EABC4, 0xEFF6F6, 0xFCFDF8, 0xCEDEE7, 0x93AEC6, 0x3A5F86)
+    }
+
+    private fun glaze(body: Path) {
+        canvas.clipPath(body) {
+            val light = listOf(
+                Color.White.copy(alpha = 0.28f), Color.Transparent, Color.Transparent,
+                rgb(0x0D2E5E).copy(alpha = 0.48f),
+            )
+            drawPath(body, Brush.radialGradient(light, Offset(145f, 65f), 173f))
+            drawPath(body, Color.White.copy(alpha = 0.36f), style = Stroke(5f))
+            drawPath(body, rgb(0x193C66).copy(alpha = 0.54f), style = Stroke(2f))
+            val gleam = contour(31, 33, 55, 11, 156, 10, 202, 18, 152, 17, 67, 15, 31, 33)
+            drawPath(gleam, Color.White.copy(alpha = 0.82f))
+            drawPath(contour(229, 20, 262, 21, 295, 27, 301, 32, 279, 27, 250, 26, 229, 20),
+                Color.White.copy(alpha = 0.72f))
+        }
+    }
+
+    private fun thumbLabels() {
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = 18f
+            textAlign = android.graphics.Paint.Align.CENTER
+            color = labelColor.copy(alpha = 0.68f).toArgb()
+        }
+        val baseline = 240f - (paint.ascent() + paint.descent()) / 2f
+        val native = canvas.drawContext.canvas.nativeCanvas
+        native.drawText("左", 79f, baseline, paint)
+        native.drawText("右", 238f, baseline, paint)
+        canvas.drawLine(labelColor.copy(alpha = 0.27f), Offset(142f, 240f), Offset(175f, 240f), 1.5f)
+    }
+
     private fun ocarina() {
-        // 偏心风道向上收口，腹腔从长尾渐宽，右侧鼓起。
-        val body = contour(11, 135,
-            30, 107, 70, 77, 134, 65,
-            147, 61, 157, 17, 166, 9,
-            174, 6, 201, 11, 202, 17,
-            203, 35, 191, 49, 206, 52,
-            277, 43, 324, 74, 307, 122,
-            290, 174, 208, 185, 144, 166,
-            94, 151, 58, 159, 15, 151,
-            7, 149, 6, 142, 11, 135)
-        shell(body, 125, 65, 183, 0xCBF4E2, 0x54B6A8, 0x157A80, 0x103547)
-        stroke(contour(153, 66, 165, 47, 166, 24, 173, 16), 0xDAFFF1, 5)
-        stroke(contour(167, 12, 176, 11, 195, 15, 199, 18), 0x173C40, 5)
-        stroke(contour(198, 67, 238, 56, 285, 67, 293, 92), 0xACEEE0, 4)
-        stroke(contour(93, 88, 112, 77, 134, 76, 149, 74), 0xF2FFF3, 3)
-        oval(69, 99, 10, 4, 0xDEF6E1)
-        // 釉下金枝和叶纹沿腹线延伸。
-        stroke(contour(75, 143, 169, 137, 204, 202, 293, 128), 0xE7C88A, 2)
-        stroke(contour(217, 159, 221, 142, 235, 135, 249, 130), 0xE7C88A, 2)
-        fill(contour(231, 141, 222, 139, 225, 126, 230, 122, 233, 127, 235, 132, 231, 141), 0xF1D497)
-        fill(contour(229, 145, 239, 137, 253, 138, 263, 140, 253, 145, 238, 150, 229, 145), 0xF1D497)
-        oval(25, 139, 5, 4, 0x082E38)
-        thumbRest(160, 206, 0x145E61, 0x59B3A1)
+        // 演奏者俯视：左侧共鸣腔较宽，右端收尖。吹嘴两侧延续器腹的曲线。
+        val body = contour(9, 54,
+            10, 21, 51, 11, 108, 9,
+            171, 6, 243, 15, 289, 22,
+            307, 25, 314, 29, 310, 39,
+            306, 48, 278, 53, 247, 64,
+            184, 86, 143, 110, 121, 140,
+            103, 164, 97, 184, 86, 203,
+            83, 209, 56, 201, 53, 196,
+            51, 191, 69, 166, 68, 140,
+            67, 113, 55, 108, 33, 94,
+            17, 84, 8, 71, 9, 54)
+        porcelain(body)
+        // 风道从肩部逐渐收窄，末端保留扁平的吹口。
+        val neck = contour(68, 133,
+            85, 139, 103, 136, 129, 130,
+            108, 156, 98, 182, 86, 203,
+            83, 209, 56, 201, 53, 196,
+            51, 191, 71, 163, 68, 133)
+        wash(neck, 61, 158, 107, 174, 0x6685A3, 0xABC8D9, 0xF2F9F6, 0xFFFFFF, 0xBED4DE, 0x587DA0)
+        stroke(contour(59, 181, 65, 186, 82, 191, 92, 189), 0x265084, 4)
+        stroke(contour(57, 186, 65, 191, 80, 195, 89, 194), 0xBB8D43, 2)
+        val lip = contour(53, 195, 55, 189, 88, 198, 86, 204, 83, 211, 51, 201, 53, 195)
+        wash(lip, 53, 195, 86, 204, 0x855733, 0xFDE5AD, 0xF7CA7B, 0x895431)
+        fill(contour(58, 196, 60, 193, 83, 200, 82, 203, 80, 206, 57, 199, 58, 196), 0x182A40)
+
+        // 釉下山水沿左肩展开，避开十个音孔。
+        oval(98, 86, 11, 11, 0xDDA64D)
+        val distant = contour(18, 76,
+            32, 80, 38, 63, 48, 69,
+            62, 81, 65, 89, 78, 84,
+            90, 78, 96, 98, 109, 91,
+            123, 86, 127, 77, 135, 85,
+            146, 94, 155, 87, 172, 83,
+            145, 112, 94, 143, 53, 104,
+            34, 95, 24, 87, 18, 76)
+        wash(distant, 90, 67, 90, 117, 0x4778A9, 0xA8CBDB, 0xF3FAF7)
+        val ridge = contour(22, 83,
+            36, 91, 48, 74, 57, 84,
+            70, 98, 74, 87, 87, 93,
+            101, 99, 109, 105, 127, 99,
+            140, 95, 151, 90, 162, 96,
+            121, 138, 80, 144, 53, 106,
+            43, 100, 31, 94, 22, 83)
+        wash(ridge, 95, 83, 95, 120, 0x184D8A, 0x639DC4, 0xD9ECF1)
+        val shore = contour(41, 98,
+            62, 109, 67, 94, 79, 102,
+            99, 116, 103, 115, 132, 107,
+            146, 102, 153, 99, 158, 99,
+            141, 114, 128, 125, 119, 143,
+            94, 151, 73, 145, 68, 137,
+            66, 119, 58, 108, 41, 98)
+        wash(shore, 102, 102, 91, 147, 0x346FA7, 0x153F77, 0x08234D)
+        stroke(contour(70, 134, 78, 143, 101, 145, 119, 138), 0xEBD097, 2)
+        stroke(contour(85, 104, 95, 105, 110, 104, 117, 103), 0xF8FAEB, 2)
+        stroke(contour(136, 43, 140, 43, 143, 45, 145, 48,
+            147, 43, 151, 41, 155, 41), 0x234772, 2)
+        stroke(contour(148, 33, 151, 33, 153, 34, 155, 36,
+            156, 33, 158, 31, 162, 30), 0x234772, 2)
+        glaze(body)
+        thumbLabels()
     }
 
     private fun xun() {
@@ -1319,13 +1407,12 @@ private fun DesignPath.glyphShape(id: String) {
             }
         }
         "ocarina" -> {
-            moveTo(2f, 15f)
-            lineTo(10f, 9f)
-            lineTo(13f, 4f)
-            lineTo(16f, 5f)
-            lineTo(16f, 8f)
-            cubicTo(26f, 7f, 24f, 21f, 13f, 19f)
-            lineTo(2f, 16f)
+            moveTo(2f, 8f)
+            cubicTo(2f, 3f, 14f, 4f, 21f, 5.5f)
+            quadTo(24f, 6.5f, 21f, 8f)
+            cubicTo(12f, 11f, 11f, 13f, 8f, 20f)
+            lineTo(5f, 19f)
+            cubicTo(9f, 10f, 2f, 13f, 2f, 8f)
             close()
         }
         "xun" -> {
@@ -1364,7 +1451,7 @@ private fun glyphDots(id: String): List<Triple<Float, Float, Float>> = when (id)
     "zhudi" -> listOf(Triple(16.6f, 7.4f, 0.9f)) +
         (0 until 3).map { Triple(12.6f - it * 1.9f, 11.4f + it * 1.9f, 0.75f) }
     "dongxiao" -> (0 until 4).map { Triple(12f, 8.5f + it * 3.2f, 0.8f) }
-    "ocarina" -> listOf(Triple(9f, 14f, 1f), Triple(13f, 12f, 1f), Triple(17f, 14f, 1f))
+    "ocarina" -> listOf(Triple(5f, 8f, 0.9f), Triple(8f, 7f, 0.9f), Triple(11f, 9f, 0.9f), Triple(14f, 7f, 0.9f))
     "xun" -> listOf(9f, 15f).flatMap { x -> listOf(Triple(x, 11f, 1f), Triple(x, 15f, 1f)) }
     "guqin", "shakuhachi" -> emptyList()
     else -> listOf(Triple(12f, 11.5f, 0.75f), Triple(12f, 17f, 0.75f))

@@ -352,4 +352,4 @@ Keep the reading-source label visible. Retained readings do not trigger in-tune 
 
 ## Wind instruments
 
-Show the transverse dizi with membrane, bindings and end vents, the purple xiao with a notched rim and the root-end shakuhachi with an inlaid blowing edge. Separate the thumb holes from the celadon ocarina and burnished clay xun bodies. Use the same hole state colors throughout.
+Show the transverse dizi with membrane, bindings and end vents, the purple xiao with a notched rim and the root-end shakuhachi with an inlaid blowing edge. From the player’s view, the porcelain ocarina has a rounded left chamber, a tapered right end and a mouthpiece extending down and left from the shoulder. The ten front holes form two hand groups above the cobalt landscape. Mark the two thumb holes separately by hand to distinguish them from the front holes. The clay xun retains its separate rear view. Use the same hole state colors throughout.
